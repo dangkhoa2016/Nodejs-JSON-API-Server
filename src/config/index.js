@@ -32,10 +32,19 @@ const ADMIN_KEY = process.env.ADMIN_KEY || '';
 const DEFAULT_MAX_BODY_SIZE = 1048576;
 const parsedMaxBodySize = parseInt(process.env.MAX_BODY_SIZE || String(DEFAULT_MAX_BODY_SIZE), 10);
 const MAX_BODY_SIZE = isNaN(parsedMaxBodySize) || parsedMaxBodySize < 1 ? DEFAULT_MAX_BODY_SIZE : parsedMaxBodySize;
-const DEFAULT_PAGE_SIZE = parseInt(process.env.DEFAULT_PAGE_SIZE || '10', 10);
+const DEFAULT_PAGE_SIZE = Math.max(1, parseInt(process.env.DEFAULT_PAGE_SIZE || '10', 10) || 10);
+const MAX_PAGE_SIZE = Math.max(1, parseInt(process.env.MAX_PAGE_SIZE || '100', 10) || 100);
 /* v8 ignore stop */
 
-const SENSITIVE_KEYS = ['REDIS_PASSWORD', 'ADMIN_KEY'];
+const SENSITIVE_KEYS = ['REDIS_PASSWORD', 'REDIS_URL', 'ADMIN_KEY'];
+
+const { runtimeConfig } = require('./runtime-config');
+runtimeConfig.set('rateLimitEnabled', RATE_LIMIT_ENABLED);
+runtimeConfig.set('rateLimitMax', RATE_LIMIT_MAX);
+runtimeConfig.set('rateLimitWindowMs', RATE_LIMIT_WINDOW_MS);
+runtimeConfig.set('rateLimitWindowSec', RATE_LIMIT_WINDOW_SEC);
+runtimeConfig.set('defaultPageSize', DEFAULT_PAGE_SIZE);
+runtimeConfig.set('debugSql', DEBUG_SQL);
 
 module.exports = {
   port: PORT,
@@ -48,6 +57,7 @@ module.exports = {
   rateLimitWindowSec: RATE_LIMIT_WINDOW_SEC,
   maxBodySize: MAX_BODY_SIZE,
   defaultPageSize: DEFAULT_PAGE_SIZE,
+  maxPageSize: MAX_PAGE_SIZE,
   adminKey: ADMIN_KEY,
   sensitiveKeys: SENSITIVE_KEYS,
 };

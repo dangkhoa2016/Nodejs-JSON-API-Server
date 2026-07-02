@@ -1,8 +1,10 @@
 'use strict';
 
 const { DatabaseSync } = require('node:sqlite');
-const { dbPath, dbDebugSql, defaultPageSize } = require('../config');
+const { dbPath, dbDebugSql, defaultPageSize, maxPageSize = 100 } = require('../config');
 const { wrapDb } = require('./sql-logger');
+const { WRITE_COLS } = require('./resource-fields');
+const { runtimeConfig } = require('../config/runtime-config');
 
 let db;
 let wrappedDb;
@@ -18,7 +20,7 @@ function getDb() {
 }
 
 function getWrappedDb() {
-  if (!dbDebugSql) return getDb();
+  if (!(runtimeConfig.get('debugSql') ?? dbDebugSql)) return getDb();
   if (!wrappedDb) wrappedDb = wrapDb(getDb());
   return wrappedDb;
 }
@@ -60,7 +62,7 @@ const SEARCH_COLS = {
   settings: ['key', 'value', 'description'],
 };
 
-function buildWhere(table, query = {}) {
+function buildWhere(table, query = {}, scope = {}) {
   const filters = {};
   let page, limit, start, end, sort, order, search;
 
@@ -78,8 +80,11 @@ function buildWhere(table, query = {}) {
   }
 
   const cols = FILTER_COLS[table] || [];
-  const clauses = [];
-  const values = [];
+  const clauses = Object.keys(scope).map(key => {
+    if (!cols.includes(key)) throw new Error('Invalid scope column');
+    return `${key} = ?`;
+  });
+  const values = Object.values(scope);
 
   for (const [k, v] of Object.entries(filters)) {
     const isKnownCol = cols.includes(k);
@@ -113,20 +118,20 @@ function buildWhere(table, query = {}) {
   const hasPage = page !== undefined;
   const hasLimit = limit !== undefined;
   if (start !== undefined) {
-    const lim = end !== undefined ? end - start : -1;
+    const lim = end !== undefined ? Math.max(0, Math.min(end - start, maxPageSize)) : maxPageSize;
     sql += ` LIMIT ${lim} OFFSET ${start}`;
-  } else if (hasPage || hasLimit) {
+  } else if (hasPage || hasLimit || (TABLES.includes(table) && table !== 'settings')) {
     const p = hasPage ? page : 1;
-    const lim = hasLimit ? limit : defaultPageSize;
+    const lim = Math.min(hasLimit ? limit : (runtimeConfig.get('defaultPageSize') ?? defaultPageSize), maxPageSize);
     sql += ` LIMIT ${lim} OFFSET ${(p - 1) * lim}`;
   }
 
   return { sql, values };
 }
 
-function listAll(table, query = {}) {
+function listAll(table, query = {}, scope = {}) {
   const d = getWrappedDb();
-  const { sql, values } = buildWhere(table, query);
+  const { sql, values } = buildWhere(table, query, scope);
   const rows = d.prepare(sql).all(...values);
   return rows.map((r) => parseRow(table, r));
 }
@@ -137,7 +142,15 @@ function getOne(table, id) {
   return parseRow(table, row);
 }
 
+function validateWriteColumns(table, data) {
+  const allowed = WRITE_COLS[table];
+  if (!allowed || Object.keys(data).some(key => !allowed.includes(key))) {
+    throw new Error('Unknown resource field');
+  }
+}
+
 function insertOne(table, data) {
+  validateWriteColumns(table, data);
   const d = getWrappedDb();
   const cols = Object.keys(data);
   const placeholders = cols.map(() => '?').join(',');
@@ -146,17 +159,18 @@ function insertOne(table, data) {
     if (typeof data[c] === 'boolean') return data[c] ? 1 : 0;
     return data[c];
   });
-  const result = d.prepare(
-    `INSERT INTO ${table} (${cols.join(',')}) VALUES (${placeholders})`
-  ).run(...vals);
+  const sql = cols.length ? `INSERT INTO ${table} (${cols.join(',')}) VALUES (${placeholders})` : `INSERT INTO ${table} DEFAULT VALUES`;
+  const result = d.prepare(sql).run(...vals);
   return getOne(table, result.lastInsertRowid);
 }
 
 function updateOne(table, id, data, replace = false) {
+  validateWriteColumns(table, data);
   const d = getWrappedDb();
   const existing = getOne(table, id);
   if (!existing) return null;
-  const merged = replace ? { ...data, id } : { ...existing, ...data, id };
+  const defaults = Object.fromEntries(WRITE_COLS[table].filter(key => key !== 'id').map(key => [key, key === 'completed' ? false : null]));
+  const merged = replace ? { ...defaults, ...data, id } : { ...existing, ...data, id };
   const cols = Object.keys(merged).filter((c) => c !== 'id');
   const setClauses = cols.map((c) => `${c} = ?`).join(', ');
   const vals = cols.map((c) => {
@@ -174,19 +188,29 @@ const CASCADE_MAP = {
   albums:  { key: 'albumId',  children: ['photos'] },
 };
 
+function deleteTree(d, table, id) {
+  const cascade = CASCADE_MAP[table];
+  if (cascade) {
+    for (const child of cascade.children) {
+      const rows = d.prepare(`SELECT id FROM ${child} WHERE ${cascade.key} = ?`).all(id);
+      for (const row of rows) deleteTree(d, child, row.id);
+    }
+  }
+  d.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+}
+
 function deleteOne(table, id) {
   const d = getWrappedDb();
   const existing = getOne(table, id);
   if (!existing) return null;
-
-  const cascade = CASCADE_MAP[table];
-  if (cascade) {
-    for (const child of cascade.children) {
-      d.prepare(`DELETE FROM ${child} WHERE ${cascade.key} = ?`).run(id);
-    }
+  d.exec('SAVEPOINT delete_resource');
+  try {
+    deleteTree(d, table, id);
+    d.exec('RELEASE delete_resource');
+  } catch (err) {
+    d.exec('ROLLBACK TO delete_resource; RELEASE delete_resource');
+    throw err;
   }
-
-  d.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
   return existing;
 }
 

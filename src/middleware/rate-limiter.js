@@ -1,5 +1,7 @@
 'use strict';
 
+const { BlockList, isIP } = require('node:net');
+
 const DEFAULT_WINDOW_MS = 60 * 1000;
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 const BLOCK_DURATIONS_SEC = [300, 1200, 3600]; // seconds (5m, 20m, 1h)
@@ -15,7 +17,7 @@ const circuitBreaker = {
 };
 
 // Trusted proxies for secure IP extraction (supports CIDR)
-const TRUSTED_PROXIES = ['127.0.0.1', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+const DEFAULT_TRUSTED_PROXIES = ['127.0.0.1', '::1'];
 
 // Request cost multiplier (GET=1, POST=2, DELETE=3)
 const REQUEST_COST = {
@@ -27,32 +29,19 @@ const REQUEST_COST = {
   DELETE: 3
 };
 
-function cidrToRegex(cidr) {
-  const [ip, bits] = cidr.split('/');
-  /* v8 ignore next */
-  const maskBits = bits ? parseInt(bits, 10) : 32;
-  const mask = ~(2 ** (32 - maskBits) - 1);
-  const ipParts = ip.split('.').map(Number);
-  const networkInt = (ipParts[0] << 24 | ipParts[1] << 16 | ipParts[2] << 8 | ipParts[3]) & mask;
-  return (testIp) => {
-    const testParts = testIp.split('.').map(Number);
-    const testInt = testParts[0] << 24 | testParts[1] << 16 | testParts[2] << 8 | testParts[3];
-    return (testInt & mask) === networkInt;
-  };
-}
-
-// Check if an IP is in a trusted CIDR range
-function isTrustedProxy(ip) {
-  if (!ip || ip === 'unknown') return false;
-
-  return TRUSTED_PROXIES.some(cidr => {
+function isTrustedProxy(ip, proxies = JSON.parse(process.env.TRUSTED_PROXIES || JSON.stringify(DEFAULT_TRUSTED_PROXIES))) {
+  const family = isIP(ip || '');
+  if (!family) return false;
+  const type = family === 4 ? 'ipv4' : 'ipv6';
+  return proxies.some(cidr => {
     try {
-      if (!cidr.includes('/')) {
-        return ip === cidr;
-      }
-      const matcher = cidrToRegex(cidr);
-      return matcher(ip);
-    } catch { /* v8 ignore next */
+      const [address, bits] = cidr.split('/');
+      if (isIP(address) !== family) return false;
+      if (bits === undefined) return ip === address;
+      const block = new BlockList();
+      block.addSubnet(address, Number(bits), type);
+      return block.check(ip, type);
+    } catch {
       return false;
     }
   });
@@ -62,42 +51,40 @@ function isTrustedProxy(ip) {
 const RATE_LIMIT_LUA_SCRIPT = `
 local countKey = KEYS[1]
 local blockKey = KEYS[2]
+local violationKey = KEYS[3]
 local maxRequests = tonumber(ARGV[1])
 local windowSec = tonumber(ARGV[2])
-local blockDurations = {${BLOCK_DURATIONS_SEC.join(',')}}
+local blockDurations = {300, 1200, 3600}
 
--- Increment request count
+local blockTTL = redis.call('TTL', blockKey)
+if blockTTL > 0 then
+  local count = tonumber(redis.call('GET', countKey) or 0)
+  return {count, 0, blockTTL, blockTTL, 1}
+end
+
 local count = redis.call('INCR', countKey)
 
--- Set expiry for countKey if this is the first request in the window
 if count == 1 then
   redis.call('EXPIRE', countKey, windowSec)
 end
 
--- Check if rate limit is exceeded
 if count > maxRequests then
-  -- Increment violation count
-  local violationCount = redis.call('INCR', blockKey)
-
-  -- Determine block duration (escalating)
+  local violationCount = redis.call('INCR', violationKey)
+  if violationCount == 1 then
+    redis.call('EXPIRE', violationKey, 14400)  -- 4 hours
+  end
   local idx = math.min(violationCount - 1, #blockDurations - 1)
   local blockSec = blockDurations[idx + 1]
-
-  -- Set expiry for blockKey
-  redis.call('EXPIRE', blockKey, blockSec)
-
-  -- Return rate limit info (limited = true)
+  redis.call('SETEX', blockKey, blockSec, 1)
   return {count, 0, blockSec, blockSec, 1}
 else
-  -- Get TTL for countKey
   local ttl = redis.call('TTL', countKey)
   if ttl < 0 then
     ttl = windowSec
   end
-
-  -- Return rate limit info (limited = false)
   return {count, math.max(0, maxRequests - count), ttl, 0, 0}
-end`;
+end
+`;
 
 function createInMemoryStore() {
   const mem = new Map();
@@ -134,7 +121,7 @@ const memStore = createInMemoryStore();
 function triggerCleanup() {
   const now = Date.now();
   for (const [ip, entry] of memStore.entries()) {
-    if (entry.resetAt <= now) memStore.delete(ip);
+    if (entry.resetAt <= now && (entry.violationExpiresAt || 0) <= now) memStore.delete(ip);
   }
 }
 
@@ -148,42 +135,45 @@ function memFallback(ip, max, windowMs) {
   const now = Date.now();
   let entry = memStore.get(ip) || null;
 
-  if (!entry || entry.resetAt <= now) {
-    // new window or expired
-    const prevViolation = entry ? (entry.violationCount || 0) : 0;
-    entry = {
-      count: 0,
-      resetAt: now + windowMs,
-      violationCount: prevViolation
+  if (entry && entry.blockedUntil > now) {
+    return {
+      count: entry.count, remaining: 0, reset: Math.floor(entry.blockedUntil / 1000),
+      retryAfter: Math.ceil((entry.blockedUntil - now) / 1000), limited: true,
+      violationCount: entry.violationCount,
     };
   }
 
-  entry.count = (entry.count || 0) + 1;
-
-  // if exceeded, increment violationCount and set block expiry
-  let limited = false;
-  let resetSeconds;
-  if (entry.count > max) {
-    entry.violationCount = (entry.violationCount || 0) + 1;
-    const idx = Math.min(entry.violationCount - 1, BLOCK_DURATIONS_SEC.length - 1);
-    const blockSec = BLOCK_DURATIONS_SEC[idx];
-    // set reset to now + blockSec
-    entry.resetAt = now + blockSec * 1000;
-    limited = true;
-    resetSeconds = Math.ceil(blockSec);
-  } else {
-    resetSeconds = Math.ceil((entry.resetAt - now) / 1000);
+  if (!entry || entry.resetAt <= now) {
+    const activeViolation = entry && entry.violationExpiresAt > now;
+    entry = {
+      count: 0, resetAt: now + windowMs, blockedUntil: 0,
+      violationCount: activeViolation ? entry.violationCount : 0,
+      violationExpiresAt: activeViolation ? entry.violationExpiresAt : 0,
+    };
   }
 
+  entry.count += 1;
+  const limited = entry.count > max;
+  let retryAfter = 0;
+  if (limited) {
+    if (entry.violationExpiresAt <= now) {
+      entry.violationCount = 0;
+      entry.violationExpiresAt = now + 14400 * 1000;
+    }
+    entry.violationCount += 1;
+    const idx = Math.min(entry.violationCount - 1, BLOCK_DURATIONS_SEC.length - 1);
+    retryAfter = BLOCK_DURATIONS_SEC[idx];
+    entry.blockedUntil = now + retryAfter * 1000;
+    entry.resetAt = entry.blockedUntil;
+  }
   memStore.set(ip, entry);
-
   return {
     count: entry.count,
     remaining: Math.max(0, max - entry.count),
-    reset: Math.floor((entry.resetAt) / 1000), // epoch seconds
-    retryAfter: limited ? resetSeconds : 0,
+    reset: Math.floor(entry.resetAt / 1000),
+    retryAfter,
     limited,
-    violationCount: entry.violationCount
+    violationCount: entry.violationCount,
   };
 }
 
@@ -202,16 +192,14 @@ function normalizeIp(ip) {
 
 // Secure IP extraction with proxy awareness
 function getClientIp(req) {
+  const peer = normalizeIp(req.socket.remoteAddress);
+  if (!isIP(peer)) return 'unknown';
+  if (!isTrustedProxy(peer)) return peer;
   const xff = req.headers['x-forwarded-for'] || '';
-  const ips = xff.split(',').map(ip => normalizeIp(ip.trim())).filter(ip => ip && ip !== 'unknown');
-
-  // If request comes from a trusted proxy, use the first IP in XFF
-  if (isTrustedProxy(normalizeIp(req.socket.remoteAddress))) {
-    return ips[0] || normalizeIp(req.socket.remoteAddress);
-  }
-  // Otherwise, use the direct connection IP
-  /* v8 ignore next */
-  return normalizeIp(req.socket.remoteAddress) || 'unknown';
+  const ips = xff.split(',').map(ip => normalizeIp(ip.trim())).filter(ip => isIP(ip));
+  if (xff) return [...ips].reverse().find(ip => !isTrustedProxy(ip)) || ips[0] || peer;
+  const realIp = normalizeIp(req.headers['x-real-ip']);
+  return isIP(realIp) ? realIp : peer;
 }
 
 // Request cost multiplier (GET=1, POST=2, DELETE=3)
@@ -241,9 +229,10 @@ async function checkRedis(redis, ip, max, windowSec, retryDelayMs = null) {
       // Execute Lua script for atomic operations
       const result = await redis.eval(
         RATE_LIMIT_LUA_SCRIPT,
-        2, // Number of keys
+        3, // Number of keys
         countKey,
         blockKey,
+        `rl:violation:${ip}`,
         max,
         windowSec
       );
@@ -255,9 +244,9 @@ async function checkRedis(redis, ip, max, windowSec, retryDelayMs = null) {
       return {
         count: result[0],
         remaining: result[1],
-        reset: result[2],
+        reset: Math.floor(Date.now() / 1000) + Number(result[2]),
         retryAfter: result[3],
-        limited: result[4]
+        limited: Boolean(result[4])
       };
     } catch (err) {
       retries++;
@@ -282,21 +271,22 @@ function isExemptRoute(path, exemptRoutes = ['/health', '/status', '/favicon.ico
 }
 
 function createRateLimiter(redis, options = {}) {
-  const {
-    enabled = true,
-    max = 100,
-    windowMs = DEFAULT_WINDOW_MS,
-    exemptRoutes = ['/health', '/status', '/favicon.ico'],
-    logger = console,
-    retryDelayMs = null
-  } = options;
+  const config = {
+    enabled: true,
+    max: 100,
+    windowMs: DEFAULT_WINDOW_MS,
+    exemptRoutes: ['/health', '/status', '/favicon.ico'],
+    logger: console,
+    retryDelayMs: null,
+  };
 
-  const windowSec = Math.floor(windowMs / 1000);
+  Object.assign(config, options);
 
-  /* v8 ignore next */
-  if (!enabled) return async (_req, _res, next) => next();
+  const middleware = async function rateLimiter(req, res, next) {
+    if (!config.enabled) return next();
 
-  return async function rateLimiter(req, res, next) {
+    const { max, windowMs, exemptRoutes, logger, retryDelayMs } = config;
+    const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
     const path = req.url ? req.url.split('?')[0] : (req.path || '/');
     if (isExemptRoute(path, exemptRoutes)) return next();
 
@@ -342,6 +332,12 @@ function createRateLimiter(redis, options = {}) {
 
     next();
   };
+
+  middleware.updateConfig = (updates) => {
+    Object.assign(config, updates);
+  };
+
+  return middleware;
 }
 
 module.exports = {

@@ -569,17 +569,24 @@ describe('Admin routes', () => {
     expect(res.body.length).toBeGreaterThan(0);
   });
 
-  it('GET /api/admin/settings hides sensitive values (ADMIN_KEY, REDIS_PASSWORD)', async () => {
+  it('keeps settings out of the public resource routes and endpoint list', async () => {
+    const info = await request('/api');
+    expect(info.body.endpoints).toEqual([
+      '/api/users', '/api/posts', '/api/comments', '/api/albums', '/api/photos', '/api/todos',
+    ]);
+
+    const settings = await request('/api/settings');
+    expect(settings.status).toBe(404);
+  });
+
+  it('GET /api/admin/settings hides sensitive values', async () => {
     const res = await request('/api/admin/settings', {
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(res.status).toBe(200);
-    const adminKeySetting = res.body.find(s => s.key === 'ADMIN_KEY');
-    expect(adminKeySetting).toBeDefined();
-    expect(adminKeySetting.value).toBe('***');
-    const redisPwSetting = res.body.find(s => s.key === 'REDIS_PASSWORD');
-    expect(redisPwSetting).toBeDefined();
-    expect(redisPwSetting.value).toBe('***');
+    for (const key of ['ADMIN_KEY', 'REDIS_PASSWORD', 'REDIS_URL']) {
+      expect(res.body.find(setting => setting.key === key)?.value).toBe('***');
+    }
   });
 
   it('PATCH /api/admin/settings/:key updates a setting value', async () => {
@@ -649,5 +656,158 @@ describe('Admin routes', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body.message).toContain('reset');
+  });
+
+  it('PATCH RATE_LIMIT_MAX updates health endpoint immediately', async () => {
+    const patchRes = await request('/api/admin/settings/RATE_LIMIT_MAX', {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { value: '50' },
+    });
+    expect(patchRes.status).toBe(200);
+
+    const healthRes = await request('/health');
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.body.rateLimit.max).toBe(50);
+
+    await request('/api/admin/settings/RATE_LIMIT_MAX', {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { value: '100' },
+    });
+  });
+
+  it('PATCH RATE_LIMIT_WINDOW_MS updates health endpoint immediately', async () => {
+    const patchRes = await request('/api/admin/settings/RATE_LIMIT_WINDOW_MS', {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { value: '30000' },
+    });
+    expect(patchRes.status).toBe(200);
+
+    const healthRes = await request('/health');
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.body.rateLimit.windowMs).toBe(30000);
+  });
+
+  it('PATCH RATE_LIMIT_ENABLED updates health endpoint immediately', async () => {
+    const patchRes = await request('/api/admin/settings/RATE_LIMIT_ENABLED', {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { value: 'true' },
+    });
+    expect(patchRes.status).toBe(200);
+
+    const healthRes = await request('/health');
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.body.rateLimit.enabled).toBe(true);
+
+    await request('/api/admin/settings/RATE_LIMIT_ENABLED', {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { value: 'false' },
+    });
+  });
+
+  it('PATCH REDIS_HOST triggers applyRedisUpdate and catches reconnect error', async () => {
+    const res = await request('/api/admin/settings/REDIS_HOST', {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: { value: '127.0.0.1' },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.value).toBe('127.0.0.1');
+  });
+});
+
+describe('Shared API contract regressions', () => {
+  it('rejects non-object and unknown-field bodies', async () => {
+    for (const rawBody of ['null', '[]', '42', '"text"']) {
+      expect((await request('/api/posts', { method: 'POST', rawBody })).status).toBe(400);
+    }
+    expect((await request('/api/posts', { method: 'POST', body: { invalid: 1 } })).status).toBe(422);
+    expect((await request('/api/posts', { method: 'POST', body: { title: 1 } })).status).toBe(422);
+  });
+
+  it('cannot override the parent on a nested resource request', async () => {
+    const res = await request('/api/users/1/posts?userId=2');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+
+  it('rejects reversed ranges', async () => {
+    expect((await request('/api/posts?_start=3&_end=1')).status).toBe(400);
+  });
+
+  it('replaces omitted fields, returns conflict, and cascades through grandchildren', async () => {
+    const user = await request('/api/users', { method: 'POST', body: { username: 'contract-user', name: 'Before' } });
+    expect(user.status).toBe(201);
+    const id = user.body.id;
+    const post = await request('/api/posts', { method: 'POST', body: { userId: id, title: 'Before', body: 'old' } });
+    expect(post.status).toBe(201);
+    const pid = post.body.id;
+    const comment = await request('/api/comments', { method: 'POST', body: { postId: pid, body: 'child' } });
+    expect(comment.status).toBe(201);
+    const replace = await request('/api/posts/' + pid, { method: 'PUT', body: { userId: id, title: 'After' } });
+    expect(replace.status).toBe(200);
+    expect(replace.body.body).toBeNull();
+    expect((await request('/api/users', { method: 'POST', body: { username: 'contract-user' } })).status).toBe(409);
+    expect((await request('/api/users/' + id, { method: 'PUT', body: { username: 'alice' } })).status).toBe(409);
+    expect((await request('/api/users/' + id, { method: 'PATCH', body: { username: 'alice' } })).status).toBe(409);
+    expect((await request('/api/users/' + id, { method: 'DELETE' })).status).toBe(200);
+    expect((await request('/api/posts/' + pid)).status).toBe(404);
+    expect((await request('/api/comments/' + comment.body.id)).status).toBe(404);
+  });
+});
+
+it('validates reset confirmation and applies SQL logging changes immediately', async () => {
+  const headers = { authorization: 'Bearer ' + process.env.ADMIN_KEY };
+  expect((await request('/api/admin/reset-database', { method: 'POST', headers, body: { confirm: false } })).status).toBe(400);
+  expect((await request('/api/admin/settings/DEBUG_SQL', { method: 'PATCH', headers, body: { value: 'yes' } })).status).toBe(400);
+  expect((await request('/api/admin/settings/DEBUG_SQL', { method: 'PATCH', headers, body: { value: 'true' } })).status).toBe(200);
+  expect((await request('/api/admin/settings/DEBUG_SQL', { method: 'PATCH', headers, body: { value: 'false' } })).status).toBe(200);
+});
+
+describe('Resource validation edge cases', () => {
+  it.each(['PUT', 'PATCH'])('%s rejects an unknown field before writing', async method => {
+    const res = await request('/api/users/1', { method, body: { unknownField: 'x' } });
+    expect(res.status).toBe(422);
+    expect(res.body.field).toBe('unknownField');
+  });
+
+  it.each([null, 'true', 1])('rejects non-boolean completed value %j', async completed => {
+    const res = await request('/api/todos', { method: 'POST', body: { completed } });
+    expect(res.status).toBe(422);
+    expect(res.body.field).toBe('completed');
+  });
+
+  it.each([{}, 'literal', []])('validates nested user data %j', async address => {
+    const res = await request('/api/users', { method: 'POST', body: { address } });
+    if (Array.isArray(address)) {
+      expect(res.status).toBe(422);
+      expect(res.body.field).toBe('address');
+    } else {
+      expect(res.status).toBe(201);
+      try {
+        expect(res.body.address).toEqual(address);
+      } finally {
+        expect((await request('/api/users/' + res.body.id, { method: 'DELETE' })).status).toBe(200);
+      }
+    }
+  });
+
+  it('accepts a boolean completed value and preserves it', async () => {
+    const res = await request('/api/todos', { method: 'POST', body: { completed: true } });
+    expect(res.status).toBe(201);
+    try {
+      expect(res.body.completed).toBe(true);
+    } finally {
+      expect((await request('/api/todos/' + res.body.id, { method: 'DELETE' })).status).toBe(200);
+    }
+  });
+
+  it('rejects non-Bearer admin credentials', async () => {
+    const res = await request('/api/admin/settings', { headers: { authorization: 'Basic invalid' } });
+    expect(res.status).toBe(401);
   });
 });

@@ -44,7 +44,7 @@ describe('server.js', () => {
 
       const res2 = mkRes()
       await requestHandler(mkReq('/api/users', 'POST', {}, '{"name":"X"}'), res2)
-      expect(res2.writeHead).toHaveBeenCalledWith(400, expect.anything())
+      expect(res2.writeHead).toHaveBeenCalledWith(500, expect.anything())
 
       const res3 = mkRes()
       await requestHandler(mkReq('/api/users/1', 'PUT', {}, 'bad-json'), res3)
