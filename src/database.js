@@ -23,16 +23,18 @@ function getWrappedDb() {
   return wrappedDb;
 }
 
-
-
 function parseRow(table, row) {
   if (!row) return null;
   const r = { ...row };
   if ('address' in r && typeof r.address === 'string') {
-    try { r.address = JSON.parse(r.address); } catch (_) { }
+    try {
+      r.address = JSON.parse(r.address);
+    } catch (_) {}
   }
   if ('company' in r && typeof r.company === 'string') {
-    try { r.company = JSON.parse(r.company); } catch (_) { }
+    try {
+      r.company = JSON.parse(r.company);
+    } catch (_) {}
   }
   if ('completed' in r) {
     r.completed = Boolean(r.completed);
@@ -90,9 +92,9 @@ function insertOne(table, data) {
     if (typeof data[c] === 'boolean') return data[c] ? 1 : 0;
     return data[c];
   });
-  const result = d.prepare(
-    `INSERT INTO ${table} (${cols.join(',')}) VALUES (${placeholders})`
-  ).run(...vals);
+  const result = d
+    .prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${placeholders})`)
+    .run(...vals);
   return getOne(table, result.lastInsertRowid);
 }
 
@@ -126,4 +128,14 @@ function nextId(table) {
   return (row.m || 0) + 1;
 }
 
-module.exports = { getDb, getWrappedDb, listAll, getOne, insertOne, updateOne, deleteOne, nextId, TABLES };
+module.exports = {
+  getDb,
+  getWrappedDb,
+  listAll,
+  getOne,
+  insertOne,
+  updateOne,
+  deleteOne,
+  nextId,
+  TABLES,
+};

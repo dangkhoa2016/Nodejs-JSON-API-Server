@@ -65,11 +65,13 @@ function createRateLimiter(redis) {
 
     if (info.limited) {
       res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': WINDOW_SEC });
-      res.end(JSON.stringify({
-        error: 'Too Many Requests',
-        message: `Rate limit exceeded. Max ${MAX_REQ} requests per ${WINDOW_SEC}s window.`,
-        retryAfter: info.reset,
-      }));
+      res.end(
+        JSON.stringify({
+          error: 'Too Many Requests',
+          message: `Rate limit exceeded. Max ${MAX_REQ} requests per ${WINDOW_SEC}s window.`,
+          retryAfter: info.reset,
+        }),
+      );
       return;
     }
 

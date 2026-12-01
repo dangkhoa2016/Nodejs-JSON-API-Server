@@ -11,7 +11,7 @@ function wrapStmt(stmt, sql) {
         };
       }
       return target[prop];
-    }
+    },
   });
 }
 
@@ -32,7 +32,7 @@ function wrapDb(raw) {
         };
       }
       return target[prop];
-    }
+    },
   });
 }
 /* v8 ignore stop */

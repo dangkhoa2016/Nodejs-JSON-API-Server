@@ -32,9 +32,20 @@ async function seed({ database = getDb(), fetch: fetchFn = fetchJSON, runMigrate
     console.log('  [fetch] GET /users');
     const usersStartedAt = Date.now();
     const users = await fetchFn(`${BASE}/users`);
-    const insertUser = db.prepare(`INSERT INTO users (id,name,username,email,phone,website,address,company) VALUES (?,?,?,?,?,?,?,?)`);
+    const insertUser = db.prepare(
+      `INSERT INTO users (id,name,username,email,phone,website,address,company) VALUES (?,?,?,?,?,?,?,?)`,
+    );
     for (const user of users) {
-      insertUser.run(user.id, user.name, user.username, user.email, user.phone, user.website, JSON.stringify(user.address), JSON.stringify(user.company));
+      insertUser.run(
+        user.id,
+        user.name,
+        user.username,
+        user.email,
+        user.phone,
+        user.website,
+        JSON.stringify(user.address),
+        JSON.stringify(user.company),
+      );
     }
     console.log(`  [done] users: ${users.length} rows in ${Date.now() - usersStartedAt}ms`);
 
@@ -50,11 +61,15 @@ async function seed({ database = getDb(), fetch: fetchFn = fetchJSON, runMigrate
     console.log('  [fetch] GET /comments');
     const commentsStartedAt = Date.now();
     const comments = await fetchFn(`${BASE}/comments`);
-    const insertComment = db.prepare(`INSERT INTO comments (id,postId,name,email,body) VALUES (?,?,?,?,?)`);
+    const insertComment = db.prepare(
+      `INSERT INTO comments (id,postId,name,email,body) VALUES (?,?,?,?,?)`,
+    );
     for (const comment of comments) {
       insertComment.run(comment.id, comment.postId, comment.name, comment.email, comment.body);
     }
-    console.log(`  [done] comments: ${comments.length} rows in ${Date.now() - commentsStartedAt}ms`);
+    console.log(
+      `  [done] comments: ${comments.length} rows in ${Date.now() - commentsStartedAt}ms`,
+    );
 
     console.log('  [fetch] GET /albums');
     const albumsStartedAt = Date.now();
@@ -68,7 +83,9 @@ async function seed({ database = getDb(), fetch: fetchFn = fetchJSON, runMigrate
     console.log('  [fetch] GET /photos');
     const photosStartedAt = Date.now();
     const photos = await fetchFn(`${BASE}/photos`);
-    const insertPhoto = db.prepare(`INSERT INTO photos (id,albumId,title,url,thumbnailUrl) VALUES (?,?,?,?,?)`);
+    const insertPhoto = db.prepare(
+      `INSERT INTO photos (id,albumId,title,url,thumbnailUrl) VALUES (?,?,?,?,?)`,
+    );
     for (const photo of photos) {
       insertPhoto.run(photo.id, photo.albumId, photo.title, photo.url, photo.thumbnailUrl);
     }
@@ -93,10 +110,12 @@ async function seed({ database = getDb(), fetch: fetchFn = fetchJSON, runMigrate
 }
 
 if (require.main === module) {
-  seed().then(() => process.exit(0)).catch((error) => {
-    console.error('[DB] Seeding failed:', error.message);
-    process.exit(1);
-  });
+  seed()
+    .then(() => process.exit(0))
+    .catch((error) => {
+      console.error('[DB] Seeding failed:', error.message);
+      process.exit(1);
+    });
 }
 
 module.exports = { seed };

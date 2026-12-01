@@ -2,8 +2,15 @@
 
 const http = require('http');
 
-const { port, redisOpts, rateLimitMax, rateLimitEnabled,
-  rateLimitWindowMs, rateLimitWindowSec, maxBodySize } = require('./config');
+const {
+  port,
+  redisOpts,
+  rateLimitMax,
+  rateLimitEnabled,
+  rateLimitWindowMs,
+  rateLimitWindowSec,
+  maxBodySize,
+} = require('./config');
 const RedisClient = require('./redis');
 const { createRateLimiter } = require('./rate-limiter');
 const db = require('./database');
@@ -51,7 +58,10 @@ function readBody(req, res) {
     req.on('data', (chunk) => {
       body += chunk;
       if (body.length > maxBodySize) {
-        json(res, 413, { error: 'Request body too large', message: `Body exceeds ${maxBodySize} bytes limit` });
+        json(res, 413, {
+          error: 'Request body too large',
+          message: `Body exceeds ${maxBodySize} bytes limit`,
+        });
         req.destroy();
         reject(BODY_TOO_LARGE);
       }
@@ -112,8 +122,12 @@ async function handleGET(req, res, route, query) {
 async function handlePOST(req, res, route) {
   const { table } = route;
   let body;
-  try { body = await readBody(req, res); }
-  catch (e) { if (e !== BODY_TOO_LARGE) return badRequest(res, 'Invalid JSON body'); return; }
+  try {
+    body = await readBody(req, res);
+  } catch (e) {
+    if (e !== BODY_TOO_LARGE) return badRequest(res, 'Invalid JSON body');
+    return;
+  }
 
   if (!body.id) body.id = db.nextId(table);
 
@@ -130,8 +144,12 @@ async function handlePUT(req, res, route) {
   if (id === null) return badRequest(res, 'PUT requires an id');
 
   let body;
-  try { body = await readBody(req, res); }
-  catch (e) { if (e !== BODY_TOO_LARGE) return badRequest(res, 'Invalid JSON body'); return; }
+  try {
+    body = await readBody(req, res);
+  } catch (e) {
+    if (e !== BODY_TOO_LARGE) return badRequest(res, 'Invalid JSON body');
+    return;
+  }
 
   const updated = db.updateOne(table, id, body, true);
   updated ? json(res, 200, updated) : notFound(res);
@@ -142,8 +160,12 @@ async function handlePATCH(req, res, route) {
   if (id === null) return badRequest(res, 'PATCH requires an id');
 
   let body;
-  try { body = await readBody(req, res); }
-  catch (e) { if (e !== BODY_TOO_LARGE) return badRequest(res, 'Invalid JSON body'); return; }
+  try {
+    body = await readBody(req, res);
+  } catch (e) {
+    if (e !== BODY_TOO_LARGE) return badRequest(res, 'Invalid JSON body');
+    return;
+  }
 
   const updated = db.updateOne(table, id, body, false);
   updated ? json(res, 200, updated) : notFound(res);
@@ -208,11 +230,16 @@ async function requestHandler(req, res) {
 
   try {
     switch (method) {
-      case 'GET': return await handleGET(req, res, route, query);
-      case 'POST': return await handlePOST(req, res, route);
-      case 'PUT': return await handlePUT(req, res, route);
-      case 'PATCH': return await handlePATCH(req, res, route);
-      case 'DELETE': return handleDELETE(req, res, route);
+      case 'GET':
+        return await handleGET(req, res, route, query);
+      case 'POST':
+        return await handlePOST(req, res, route);
+      case 'PUT':
+        return await handlePUT(req, res, route);
+      case 'PATCH':
+        return await handlePATCH(req, res, route);
+      case 'DELETE':
+        return handleDELETE(req, res, route);
       default:
         return json(res, 405, { error: `Method ${method} not allowed` });
     }
@@ -225,8 +252,12 @@ async function requestHandler(req, res) {
 const server = http.createServer(requestHandler);
 
 function printLog() {
-  const rlText = `  Rate limit: ${rateLimitMax} req / ${rateLimitWindowSec}s (${redis.connected ? 'Redis' : 'Memory'})`.padEnd(50);
-  console.log(`
+  const rlText =
+    `  Rate limit: ${rateLimitMax} req / ${rateLimitWindowSec}s (${redis.connected ? 'Redis' : 'Memory'})`.padEnd(
+      50,
+    );
+  console.log(
+    `
 ╔══════════════════════════════════════════════════╗
 ║         nodejs-json-api-server v1.0.0            ║
 ╠══════════════════════════════════════════════════╣
@@ -249,16 +280,26 @@ function printLog() {
 ║                                                  ║
 ║${rlText}║
 ╚══════════════════════════════════════════════════╝
-      `.trim());
+      `.trim(),
+  );
 }
 
 function startServer() {
-  if (process.env.START_SERVER !== 'false') { // for testing
+  if (process.env.START_SERVER !== 'false') {
+    // for testing
     server.listen(port, printLog);
   }
 }
 
-process.on('SIGINT', () => { server.close(); redis.quit().catch(() => { }); process.exit(0); });
-process.on('SIGTERM', () => { server.close(); redis.quit().catch(() => { }); process.exit(0); });
+process.on('SIGINT', () => {
+  server.close();
+  redis.quit().catch(() => {});
+  process.exit(0);
+});
+process.on('SIGTERM', () => {
+  server.close();
+  redis.quit().catch(() => {});
+  process.exit(0);
+});
 
 module.exports = { server, requestHandler };

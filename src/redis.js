@@ -78,9 +78,7 @@ class RedisClient {
   }
 
   _onData(data) {
-    this._rawBuf = this._rawBuf
-      ? Buffer.concat([this._rawBuf, data])
-      : Buffer.from(data);
+    this._rawBuf = this._rawBuf ? Buffer.concat([this._rawBuf, data]) : Buffer.from(data);
 
     let offset = 0;
     while (this.queue.length > 0) {
@@ -146,15 +144,33 @@ class RedisClient {
     });
   }
 
-  ping() { return this.send('PING'); }
-  auth(password) { return this.send('AUTH', password); }
-  get(key) { return this.send('GET', key); }
-  set(key, value, ...opts) { return this.send('SET', key, value, ...opts); }
-  setex(key, seconds, value) { return this.send('SETEX', key, seconds, value); }
-  incr(key) { return this.send('INCR', key); }
-  expire(key, seconds) { return this.send('EXPIRE', key, seconds); }
-  del(...keys) { return this.send('DEL', ...keys); }
-  ttl(key) { return this.send('TTL', key); }
+  ping() {
+    return this.send('PING');
+  }
+  auth(password) {
+    return this.send('AUTH', password);
+  }
+  get(key) {
+    return this.send('GET', key);
+  }
+  set(key, value, ...opts) {
+    return this.send('SET', key, value, ...opts);
+  }
+  setex(key, seconds, value) {
+    return this.send('SETEX', key, seconds, value);
+  }
+  incr(key) {
+    return this.send('INCR', key);
+  }
+  expire(key, seconds) {
+    return this.send('EXPIRE', key, seconds);
+  }
+  del(...keys) {
+    return this.send('DEL', ...keys);
+  }
+  ttl(key) {
+    return this.send('TTL', key);
+  }
 
   quit() {
     return this.send('QUIT').finally(() => this.socket.destroy());

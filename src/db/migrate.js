@@ -68,7 +68,7 @@ function migrate() {
     console.log('[Migrate] Migration complete.');
   } catch (error) {
     console.error('[Migrate] Migration failed:', error.message);
-      throw error;
+    throw error;
   }
 }
 
