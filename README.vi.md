@@ -55,6 +55,7 @@ Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong 
 | `REDIS_PASSWORD`       | _(không đặt)_ | Mật khẩu Redis (dành cho `AUTH`)        |
 | `RATE_LIMIT_ENABLED`   | `true`      | Bật hoặc tắt giới hạn tốc độ           |
 | `RATE_LIMIT_MAX`       | `100`       | Số yêu cầu tối đa trong mỗi khoảng     |
+| `DEBUG_SQL`            | `false`     | Ghi mọi truy vấn SQL ra stderr (`true`/`false`) |
 | `RATE_LIMIT_WINDOW_MS` | `60000`     | Khoảng tính giới hạn, đơn vị ms (mặc định 1 phút) |
 | `SEED_API_BASE_URL`    | `https://jsonplaceholder.typicode.com` | URL cơ sở của API cung cấp dữ liệu mẫu |
 
@@ -175,7 +176,8 @@ json-api-server/
 │   └── start.js                 # Entry point — loads .env via src/load-env.js, starts server
 ├── src/
 │   ├── config.js                # Centralized config — auto-loads dotenv via load-env.js, exports camelCase
-│   ├── load-env.js              # Shared dotenv loader (auto-run on require, skips in production)
+│   ├── sql-logger.js            # Shared Proxy wrappers — logs exec/prepare/run/get/all to stderr
+│   ├── load-env.js              # Shared dotenv loader — auto-run on require, skips in production
 │   ├── server.js                # HTTP server, routing, middleware, handlers
 │   ├── database.js              # SQLite layer (node:sqlite) — CRUD operations (reads config.js)
 │   ├── db/
@@ -212,7 +214,7 @@ bin/start.js → src/load-env.js (loads .env per NODE_ENV, skipped in production
       ├── src/redis.js      (pure RESP + AUTH + URL)
       └── src/rate-limiter.js (Redis || in-memory)
 
-# Standalone scripts: npm run db:migrate / npm run db:seed / npm run db:setup
+# Standalone scripts: npm run db:migrate / npm run db:seed / npm run db:setup (config.js loads dotenv automatically)
 ```
 
 <a id="request-flow"></a>
@@ -252,7 +254,7 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 
 | Tập lệnh     | Lệnh                     | Mô tả                                                 |
 |--------------|--------------------------|-------------------------------------------------------|
-| `db:migrate` | `npm run db:migrate`     | Tạo 6 bảng (nạp dotenv khi chạy riêng)                   |
+| `db:migrate` | `npm run db:migrate`     | Tạo 6 bảng (dotenv được nạp bởi config.js)                |
 | `db:seed`    | `npm run db:seed`        | Lấy dữ liệu mẫu từ [JSONPlaceholder](https://jsonplaceholder.typicode.com) và tự chạy migration |
 | `db:setup`   | `npm run db:setup`       | Chạy `db:seed` (tự gọi migration bên trong)               |
 
@@ -280,8 +282,9 @@ Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm 
 
 - **Không có dependency khi chạy**: chỉ dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là dependency phát triển.
 - **Giao thức RESP thuần**: Redis client trong `src/redis.js` triển khai giao thức tuần tự hóa Redis qua socket TCP, không dùng thư viện bên thứ ba. Hỗ trợ mật khẩu `AUTH` và chuỗi kết nối `REDIS_URL`.
-- **Cấu hình tập trung**: `src/config.js` đọc mọi biến môi trường và xuất tên camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, v.v.) để dùng trong mã nguồn.
-- **Trình tải môi trường dùng chung**: `src/config.js` tự chạy `src/load-env.js` khi được nạp. Tập lệnh tải các tệp `.env` theo `NODE_ENV` và theo chuỗi ưu tiên (development thử `.env` → `.env.dev` → `.env.development`). Production bỏ qua dotenv hoàn toàn và chỉ nhận biến từ môi trường triển khai. `bin/start.js` và các tập lệnh nạp `config.js` đều tự nhận đúng giá trị môi trường.
+- **Cấu hình tập trung**: `src/config.js` đọc mọi biến môi trường và xuất tên camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
+- **Ghi nhật ký truy vấn SQL**: `src/sql-logger.js` xuất các Proxy `wrapDb`/`wrapStmt`, ghi lệnh gọi `exec`, `prepare`, `run`, `get` và `all` ra stderr. `src/database.js` dùng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
+- **Nhiều môi trường**: `src/config.js` nạp `src/load-env.js` ở cấp mô-đun để tự động nạp dotenv theo chuỗi ưu tiên dựa trên `NODE_ENV`. Máy chủ, migration và tập lệnh dữ liệu mẫu chỉ cần nạp `config.js` để nhận đúng biến môi trường. Production bỏ qua dotenv hoàn toàn và chỉ nhận biến từ môi trường triển khai.
 - **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
 - **CORS** bật trên mọi route.
 - **Tắt có kiểm soát**: xử lý `SIGINT` và `SIGTERM` để đóng máy chủ và kết nối Redis an toàn.
@@ -291,4 +294,4 @@ Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm 
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh aeb01129d78f. -->
+<!-- Bản dịch của phiên bản tiếng Anh d1d5cd286dae. -->
