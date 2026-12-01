@@ -17,7 +17,8 @@ REST API tương thích với JSONPlaceholder, được xây dựng **chỉ bằ
 git clone <repo-url>
 cd json-api-server
 
-npm start
+npm run db:setup   # create tables + seed data (required before first start)
+npm start          # start server
 # or with file watching for development:
 npm run dev
 ```
@@ -175,7 +176,10 @@ json-api-server/
 │   ├── config.js                # Centralized config — auto-loads dotenv via load-env.js, exports camelCase
 │   ├── load-env.js              # Shared dotenv loader (auto-run on require, skips in production)
 │   ├── server.js                # HTTP server, routing, middleware, handlers
-│   ├── database.js              # SQLite layer (node:sqlite) — migration, seed, CRUD (reads config.js)
+│   ├── database.js              # SQLite layer (node:sqlite) — CRUD operations (reads config.js)
+│   ├── db/
+│   │   ├── migrate.js           # Table creation (standalone via npm run db:migrate)
+│   │   └── seed.js              # Hardcoded seed data (standalone via npm run db:seed)
 │   ├── rate-limiter.js          # Rate limiter (Redis or in-memory fallback)
 │   └── redis.js                 # Pure-Node Redis client via RESP protocol over TCP
 ├── tests/
@@ -185,8 +189,8 @@ json-api-server/
 │   └── inspect-queries.sql      # SQL queries for database inspection
 ├── storage/                     # SQLite database files (auto-created)
 ├── temp/                        # Temporary files (gitignored)
-├── .env                         # Base configuration (loaded last — lowest priority)
-├── .env.dev                     # Development overrides
+├── .env                         # Base configuration (tried first in development — highest priority)
+├── .env.dev                     # Development fallback (tried if .env not found)
 ├── .env.test                    # Test configuration (port 3001, separate DB, no rate limit)
 ├── .env.prod.example            # Production template (copy to .env.prod)
 ├── .env.example                 # Reference for all available variables
@@ -203,9 +207,11 @@ json-api-server/
 bin/start.js → src/load-env.js (loads .env per NODE_ENV, skipped in production)
   → src/server.js
       ├── src/config.js     (centralized config, auto-loads dotenv)
-      ├── src/database.js   (SQLite schema + seed)
+      ├── src/database.js   (SQLite CRUD)
       ├── src/redis.js      (pure RESP + AUTH + URL)
       └── src/rate-limiter.js (Redis || in-memory)
+
+# Standalone scripts: npm run db:migrate / npm run db:seed / npm run db:setup
 ```
 
 <a id="request-flow"></a>
@@ -223,7 +229,7 @@ HTTP Request → CORS headers → Rate limiter → Route parser → Handler → 
 - **6 bảng:** `users`, `posts`, `comments`, `albums`, `photos`, `todos`
 - **Chế độ WAL** giúp cải thiện hiệu suất đọc đồng thời.
 - **Khóa ngoại** được áp dụng qua `PRAGMA foreign_keys=ON`.
-- **Dữ liệu mẫu** tự tạo ở lần chạy đầu:
+- **Dữ liệu mẫu** được khởi tạo bằng `npm run db:seed` (dữ liệu có sẵn trong mã ở lần chạy đầu):
   - 5 người dùng (`address` và `company` lưu dạng JSON và được phân tích khi đọc)
   - 50 bài viết (10 bài cho mỗi người dùng)
   - 250 bình luận (5 bình luận cho mỗi bài)
@@ -239,6 +245,15 @@ sqlite3 storage/data.db < manual/inspect-queries.sql
 ```
 
 Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột, quan hệ dữ liệu, tính toàn vẹn và thống kê.
+
+<a id="database-scripts"></a>
+### Tập lệnh cơ sở dữ liệu
+
+| Tập lệnh     | Lệnh                     | Mô tả                                                 |
+|--------------|--------------------------|-------------------------------------------------------|
+| `db:migrate` | `npm run db:migrate`     | Tạo 6 bảng (chạy lại an toàn nhờ IF NOT EXISTS)          |
+| `db:seed`    | `npm run db:seed`        | Chèn dữ liệu mẫu có sẵn (bỏ qua nếu đã khởi tạo)         |
+| `db:setup`   | `npm run db:setup`       | Chạy migration rồi chèn dữ liệu mẫu (thuận tiện khi cài lần đầu) |
 
 ---
 
@@ -274,4 +289,4 @@ Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm 
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh c3414488f96f. -->
+<!-- Bản dịch của phiên bản tiếng Anh aeffb4115c3e. -->
