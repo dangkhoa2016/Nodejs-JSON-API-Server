@@ -56,6 +56,7 @@ Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong 
 | `RATE_LIMIT_ENABLED`   | `true`      | Bật hoặc tắt giới hạn tốc độ           |
 | `RATE_LIMIT_MAX`       | `100`       | Số yêu cầu tối đa trong mỗi khoảng     |
 | `RATE_LIMIT_WINDOW_MS` | `60000`     | Khoảng tính giới hạn, đơn vị ms (mặc định 1 phút) |
+| `SEED_API_BASE_URL`    | `https://jsonplaceholder.typicode.com` | URL cơ sở của API cung cấp dữ liệu mẫu |
 
 ---
 
@@ -179,7 +180,7 @@ json-api-server/
 │   ├── database.js              # SQLite layer (node:sqlite) — CRUD operations (reads config.js)
 │   ├── db/
 │   │   ├── migrate.js           # Table creation (standalone via npm run db:migrate)
-│   │   └── seed.js              # Hardcoded seed data (standalone via npm run db:seed)
+│   │   └── seed.js              # Fetches seed data from [JSONPlaceholder](https://jsonplaceholder.typicode.com) API, auto-runs migrate
 │   ├── rate-limiter.js          # Rate limiter (Redis or in-memory fallback)
 │   └── redis.js                 # Pure-Node Redis client via RESP protocol over TCP
 ├── tests/
@@ -229,13 +230,13 @@ HTTP Request → CORS headers → Rate limiter → Route parser → Handler → 
 - **6 bảng:** `users`, `posts`, `comments`, `albums`, `photos`, `todos`
 - **Chế độ WAL** giúp cải thiện hiệu suất đọc đồng thời.
 - **Khóa ngoại** được áp dụng qua `PRAGMA foreign_keys=ON`.
-- **Dữ liệu mẫu** được khởi tạo bằng `npm run db:seed` (dữ liệu có sẵn trong mã ở lần chạy đầu):
-  - 5 người dùng (`address` và `company` lưu dạng JSON và được phân tích khi đọc)
-  - 50 bài viết (10 bài cho mỗi người dùng)
-  - 250 bình luận (5 bình luận cho mỗi bài)
-  - 10 album (2 album cho mỗi người dùng)
-  - 50 ảnh (5 ảnh cho mỗi album)
-  - 20 việc cần làm (4 việc cho mỗi người dùng; `completed` lưu dưới dạng số nguyên 0/1 và trả về kiểu boolean)
+- **Dữ liệu mẫu** được lấy từ [JSONPlaceholder](https://jsonplaceholder.typicode.com) trong lần chạy đầu:
+  - 10 người dùng (`address` và `company` lưu dạng JSON, được phân tích khi đọc)
+  - 100 bài viết
+  - 500 bình luận
+  - 100 album
+  - 5.000 ảnh
+  - 200 việc cần làm
 
 <a id="helper-script"></a>
 ### Tập lệnh hỗ trợ
@@ -251,9 +252,9 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 
 | Tập lệnh     | Lệnh                     | Mô tả                                                 |
 |--------------|--------------------------|-------------------------------------------------------|
-| `db:migrate` | `npm run db:migrate`     | Tạo 6 bảng (chạy lại an toàn nhờ IF NOT EXISTS)          |
-| `db:seed`    | `npm run db:seed`        | Chèn dữ liệu mẫu có sẵn (bỏ qua nếu đã khởi tạo)         |
-| `db:setup`   | `npm run db:setup`       | Chạy migration rồi chèn dữ liệu mẫu (thuận tiện khi cài lần đầu) |
+| `db:migrate` | `npm run db:migrate`     | Tạo 6 bảng (nạp dotenv khi chạy riêng)                   |
+| `db:seed`    | `npm run db:seed`        | Lấy dữ liệu mẫu từ [JSONPlaceholder](https://jsonplaceholder.typicode.com) và tự chạy migration |
+| `db:setup`   | `npm run db:setup`       | Chạy `db:seed` (tự gọi migration bên trong)               |
 
 ---
 
@@ -281,6 +282,7 @@ Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm 
 - **Giao thức RESP thuần**: Redis client trong `src/redis.js` triển khai giao thức tuần tự hóa Redis qua socket TCP, không dùng thư viện bên thứ ba. Hỗ trợ mật khẩu `AUTH` và chuỗi kết nối `REDIS_URL`.
 - **Cấu hình tập trung**: `src/config.js` đọc mọi biến môi trường và xuất tên camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, v.v.) để dùng trong mã nguồn.
 - **Trình tải môi trường dùng chung**: `src/config.js` tự chạy `src/load-env.js` khi được nạp. Tập lệnh tải các tệp `.env` theo `NODE_ENV` và theo chuỗi ưu tiên (development thử `.env` → `.env.dev` → `.env.development`). Production bỏ qua dotenv hoàn toàn và chỉ nhận biến từ môi trường triển khai. `bin/start.js` và các tập lệnh nạp `config.js` đều tự nhận đúng giá trị môi trường.
+- **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
 - **CORS** bật trên mọi route.
 - **Tắt có kiểm soát**: xử lý `SIGINT` và `SIGTERM` để đóng máy chủ và kết nối Redis an toàn.
 
@@ -289,4 +291,4 @@ Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm 
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh aeffb4115c3e. -->
+<!-- Bản dịch của phiên bản tiếng Anh aeb01129d78f. -->
