@@ -1,0 +1,277 @@
+# json-api-server
+
+> 🌐 Ngôn ngữ: [English](README.md) | **Tiếng Việt**
+
+REST API tương thích với JSONPlaceholder, được xây dựng **chỉ bằng các mô-đun tích hợp của Node.js** và không có dependency khi chạy. Dự án dùng `node:sqlite` để lưu trữ và Redis client tự triển khai giao thức RESP qua socket TCP.
+
+<a id="requirements"></a>
+## Yêu cầu
+
+- **Node.js >= 22** (dùng mô-đun tích hợp `node:sqlite`)
+- **Redis** (tùy chọn; giới hạn tốc độ dùng bộ nhớ nếu Redis không khả dụng)
+
+<a id="quick-start"></a>
+## Bắt đầu nhanh
+
+```bash
+git clone <repo-url>
+cd json-api-server
+
+npm start
+# or with file watching for development:
+npm run dev
+```
+
+> **Lưu ý:** Node 22 có thể cảnh báo rằng `node:sqlite` đang thử nghiệm. Cảnh báo này không ảnh hưởng đến việc sử dụng.
+
+---
+
+<a id="configuration"></a>
+## Cấu hình
+
+`src/load-env.js` tải các tệp môi trường và được `src/config.js` chạy tự động. Các tệp hiện có trong chuỗi được tải với `override: false`: giá trị trong `process.env` và trong các tệp tải trước được ưu tiên. Biến môi trường hệ thống luôn có mức ưu tiên cao nhất (ví dụ: `PORT=5000 npm start`).
+
+Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong **production**, ứng dụng **không dùng** `dotenv`; hãy đặt biến môi trường qua môi trường triển khai (systemd, Docker, Kubernetes, v.v.).
+
+| NODE_ENV            | dotenv | Chuỗi dự phòng (thử lần lượt) |
+|---------------------|--------|----------------------------------|
+| `development`       | ✅     | `.env` ← `.env.dev` ← `.env.development` |
+| `production-local`  | ✅     | `.env.prod` ← `.env.production` |
+| `test`              | ✅     | `.env.test` |
+| `production`        | ❌ bỏ qua | _(dùng biến môi trường hệ thống)_ |
+
+<a id="variables"></a>
+### Biến môi trường
+
+| Biến                   | Mặc định    | Mô tả                                  |
+|------------------------|-------------|----------------------------------------|
+| `PORT`                 | `3000`      | Cổng máy chủ                           |
+| `DB_PATH`              | `./storage/data.db` | Đường dẫn tệp cơ sở dữ liệu SQLite |
+| `REDIS_URL`            | _(không đặt)_ | URL kết nối Redis (được ưu tiên). Định dạng: `redis://user:password@host:port/db` |
+| `REDIS_HOST`           | `127.0.0.1` | Địa chỉ máy chủ Redis                  |
+| `REDIS_PORT`           | `6379`      | Cổng Redis                             |
+| `REDIS_DB`             | `0`         | Chỉ số cơ sở dữ liệu Redis             |
+| `REDIS_PASSWORD`       | _(không đặt)_ | Mật khẩu Redis (dành cho `AUTH`)        |
+| `RATE_LIMIT_ENABLED`   | `true`      | Bật hoặc tắt giới hạn tốc độ           |
+| `RATE_LIMIT_MAX`       | `100`       | Số yêu cầu tối đa trong mỗi khoảng     |
+| `RATE_LIMIT_WINDOW_MS` | `60000`     | Khoảng tính giới hạn, đơn vị ms (mặc định 1 phút) |
+
+---
+
+<a id="api-endpoints"></a>
+## Điểm cuối API
+
+<a id="resources"></a>
+### Tài nguyên
+
+| Phương thức | Đường dẫn                   | Mô tả                        |
+|----------|-----------------------------|------------------------------|
+| `GET`    | `/api/users`                | Liệt kê tất cả người dùng    |
+| `GET`    | `/api/users/:id`            | Lấy người dùng theo ID       |
+| `GET`    | `/api/users/:id/posts`      | Bài viết theo người dùng     |
+| `GET`    | `/api/users/:id/albums`     | Album theo người dùng        |
+| `GET`    | `/api/users/:id/todos`      | Việc cần làm theo người dùng |
+| `GET`    | `/api/posts`                | Liệt kê tất cả bài viết      |
+| `GET`    | `/api/posts/:id`            | Lấy bài viết theo ID         |
+| `GET`    | `/api/posts/:id/comments`   | Bình luận của bài viết       |
+| `GET`    | `/api/comments`             | Liệt kê tất cả bình luận     |
+| `GET`    | `/api/albums`               | Liệt kê tất cả album         |
+| `GET`    | `/api/albums/:id/photos`    | Ảnh trong album              |
+| `GET`    | `/api/photos`               | Liệt kê tất cả ảnh           |
+| `GET`    | `/api/todos`                | Liệt kê mọi việc cần làm     |
+| `POST`   | `/api/:table`               | Tạo tài nguyên mới           |
+| `PUT`    | `/api/:table/:id`           | Thay thế toàn bộ tài nguyên  |
+| `PATCH`  | `/api/:table/:id`           | Cập nhật một phần            |
+| `DELETE` | `/api/:table/:id`           | Xóa tài nguyên               |
+
+<a id="query-string-filtering"></a>
+### Lọc bằng tham số truy vấn
+
+```bash
+# Filter posts by userId
+GET /api/posts?userId=1
+
+# Filter todos by userId and completed status
+GET /api/todos?userId=1&completed=false
+
+# Filter comments by postId
+GET /api/comments?postId=1
+```
+
+Các cột lọc được tùy theo bảng (ví dụ: `title`, `email`, `username`). Trường `completed` nhận chuỗi `true` hoặc `false`.
+
+<a id="system-endpoints"></a>
+### Điểm cuối hệ thống
+
+| Đường dẫn         | Mô tả                                |
+|-------------------|--------------------------------------|
+| `GET /`           | Thông tin API và các điểm cuối       |
+| `GET /api`        | Thông tin API (tương tự phía trên)   |
+| `GET /health`     | Trạng thái máy chủ (Redis, bảng, cấu hình giới hạn tốc độ) |
+| `GET /api/health` | Tương tự phía trên                   |
+
+---
+
+<a id="response-headers"></a>
+## Header phản hồi
+
+Mọi phản hồi đều có header CORS và giới hạn tốc độ:
+
+```
+Access-Control-Allow-Origin: *
+X-Powered-By: json-api-server/1.0
+X-RateLimit-Limit:     100
+X-RateLimit-Remaining: 99
+X-RateLimit-Reset:     58      ← seconds until window resets
+X-RateLimit-Store:     redis   ← "redis" or "memory"
+```
+
+Khi vượt giới hạn tốc độ, máy chủ trả về `429 Too Many Requests`:
+
+```json
+{
+  "error": "Too Many Requests",
+  "message": "Rate limit exceeded. Max 100 requests per 60s window.",
+  "retryAfter": 45
+}
+```
+
+---
+
+<a id="examples"></a>
+## Ví dụ
+
+```bash
+# List users
+curl http://localhost:3000/api/users
+
+# Create a new post
+curl -X POST http://localhost:3000/api/posts \
+  -H "Content-Type: application/json" \
+  -d '{"userId": 1, "title": "Hello", "body": "World"}'
+
+# Partial update
+curl -X PATCH http://localhost:3000/api/posts/1 \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Updated title"}'
+
+# Delete
+curl -X DELETE http://localhost:3000/api/posts/1
+
+# Health check
+curl http://localhost:3000/health
+```
+
+---
+
+<a id="architecture"></a>
+## Kiến trúc
+
+```
+json-api-server/
+├── bin/
+│   └── start.js                 # Entry point — loads .env via src/load-env.js, starts server
+├── src/
+│   ├── config.js                # Centralized config — auto-loads dotenv via load-env.js, exports camelCase
+│   ├── load-env.js              # Shared dotenv loader (auto-run on require, skips in production)
+│   ├── server.js                # HTTP server, routing, middleware, handlers
+│   ├── database.js              # SQLite layer (node:sqlite) — migration, seed, CRUD (reads config.js)
+│   ├── rate-limiter.js          # Rate limiter (Redis or in-memory fallback)
+│   └── redis.js                 # Pure-Node Redis client via RESP protocol over TCP
+├── tests/
+│   └── test.js                  # Integration tests
+├── manual/
+│   ├── curl.sh                  # Quick curl commands
+│   └── inspect-queries.sql      # SQL queries for database inspection
+├── storage/                     # SQLite database files (auto-created)
+├── temp/                        # Temporary files (gitignored)
+├── .env                         # Base configuration (loaded last — lowest priority)
+├── .env.dev                     # Development overrides
+├── .env.test                    # Test configuration (port 3001, separate DB, no rate limit)
+├── .env.prod.example            # Production template (copy to .env.prod)
+├── .env.example                 # Reference for all available variables
+├── package.json                 # Metadata and scripts
+├── LICENSE                      # MIT license
+├── README.md                    # Documentation
+└── .gitignore                   # Git ignore rules
+```
+
+<a id="startup-flow"></a>
+### Luồng khởi động
+
+```
+bin/start.js → src/load-env.js (loads .env per NODE_ENV, skipped in production)
+  → src/server.js
+      ├── src/config.js     (centralized config, auto-loads dotenv)
+      ├── src/database.js   (SQLite schema + seed)
+      ├── src/redis.js      (pure RESP + AUTH + URL)
+      └── src/rate-limiter.js (Redis || in-memory)
+```
+
+<a id="request-flow"></a>
+### Luồng xử lý yêu cầu
+
+```
+HTTP Request → CORS headers → Rate limiter → Route parser → Handler → JSON Response
+```
+
+---
+
+<a id="database"></a>
+## Cơ sở dữ liệu
+
+- **6 bảng:** `users`, `posts`, `comments`, `albums`, `photos`, `todos`
+- **Chế độ WAL** giúp cải thiện hiệu suất đọc đồng thời.
+- **Khóa ngoại** được áp dụng qua `PRAGMA foreign_keys=ON`.
+- **Dữ liệu mẫu** tự tạo ở lần chạy đầu:
+  - 5 người dùng (`address` và `company` lưu dạng JSON và được phân tích khi đọc)
+  - 50 bài viết (10 bài cho mỗi người dùng)
+  - 250 bình luận (5 bình luận cho mỗi bài)
+  - 10 album (2 album cho mỗi người dùng)
+  - 50 ảnh (5 ảnh cho mỗi album)
+  - 20 việc cần làm (4 việc cho mỗi người dùng; `completed` lưu dưới dạng số nguyên 0/1 và trả về kiểu boolean)
+
+<a id="helper-script"></a>
+### Tập lệnh hỗ trợ
+
+```bash
+sqlite3 storage/data.db < manual/inspect-queries.sql
+```
+
+Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột, quan hệ dữ liệu, tính toàn vẹn và thống kê.
+
+---
+
+<a id="testing"></a>
+## Kiểm thử
+
+```bash
+# Start server in test mode (uses .env.test: port 3001, separate DB, no rate limit)
+NODE_ENV=test npm start &
+
+# Run tests (they connect to localhost:3000 by default)
+npm test
+# or
+node tests/test.js
+```
+
+Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm CRUD, route lồng nhau, lọc, header giới hạn tốc độ và xử lý lỗi 404.
+
+---
+
+<a id="implementation-notes"></a>
+## Ghi chú triển khai
+
+- **Không có dependency khi chạy**: chỉ dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là dependency phát triển.
+- **Giao thức RESP thuần**: Redis client trong `src/redis.js` triển khai giao thức tuần tự hóa Redis qua socket TCP, không dùng thư viện bên thứ ba. Hỗ trợ mật khẩu `AUTH` và chuỗi kết nối `REDIS_URL`.
+- **Cấu hình tập trung**: `src/config.js` đọc mọi biến môi trường và xuất tên camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, v.v.) để dùng trong mã nguồn.
+- **Trình tải môi trường dùng chung**: `src/config.js` tự chạy `src/load-env.js` khi được nạp. Tập lệnh tải các tệp `.env` theo `NODE_ENV` và theo chuỗi ưu tiên (development thử `.env` → `.env.dev` → `.env.development`). Production bỏ qua dotenv hoàn toàn và chỉ nhận biến từ môi trường triển khai. `bin/start.js` và các tập lệnh nạp `config.js` đều tự nhận đúng giá trị môi trường.
+- **CORS** bật trên mọi route.
+- **Tắt có kiểm soát**: xử lý `SIGINT` và `SIGTERM` để đóng máy chủ và kết nối Redis an toàn.
+
+<a id="license"></a>
+## Giấy phép
+
+[MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
+
+<!-- Bản dịch của phiên bản tiếng Anh c3414488f96f. -->
