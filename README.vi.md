@@ -58,6 +58,7 @@ Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong 
 | `DEBUG_SQL`            | `false`     | Ghi mọi truy vấn SQL ra stderr (`true`/`false`) |
 | `RATE_LIMIT_WINDOW_MS` | `60000`     | Khoảng tính giới hạn, đơn vị ms (mặc định 1 phút) |
 | `SEED_API_BASE_URL`    | `https://jsonplaceholder.typicode.com` | URL cơ sở của API cung cấp dữ liệu mẫu |
+| `MAX_BODY_SIZE`        | `1048576`   | Kích thước tối đa của nội dung yêu cầu, tính bằng byte (tối thiểu 1) |
 
 ---
 
@@ -294,4 +295,4 @@ Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm 
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh d1d5cd286dae. -->
+<!-- Bản dịch của phiên bản tiếng Anh e295c7d67bf1. -->
