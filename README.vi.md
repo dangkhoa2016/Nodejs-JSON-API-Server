@@ -187,7 +187,11 @@ json-api-server/
 │   ├── rate-limiter.js          # Rate limiter (Redis or in-memory fallback)
 │   └── redis.js                 # Pure-Node Redis client via RESP protocol over TCP
 ├── tests/
-│   └── test.js                  # Integration tests
+│   ├── server.test.js           # Integration test suite (49 tests)
+│   ├── README.md                # Testing documentation
+│   └── helpers/
+│       ├── index.js             # startServer / stopServer / request utilities
+│       └── seed.js              # Temp DB seeder for tests
 ├── manual/
 │   ├── curl.sh                  # Quick curl commands
 │   └── inspect-queries.sql      # SQL queries for database inspection
@@ -201,7 +205,8 @@ json-api-server/
 ├── package.json                 # Metadata and scripts
 ├── LICENSE                      # MIT license
 ├── README.md                    # Documentation
-└── .gitignore                   # Git ignore rules
+├── .gitignore                   # Git ignore rules
+└── vitest.config.js             # Vitest test runner configuration
 ```
 
 <a id="startup-flow"></a>
@@ -253,29 +258,28 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="database-scripts"></a>
 ### Tập lệnh cơ sở dữ liệu
 
-| Tập lệnh     | Lệnh                     | Mô tả                                                 |
-|--------------|--------------------------|-------------------------------------------------------|
-| `db:migrate` | `npm run db:migrate`     | Tạo 6 bảng (dotenv được nạp bởi config.js)                |
-| `db:seed`    | `npm run db:seed`        | Lấy dữ liệu mẫu từ [JSONPlaceholder](https://jsonplaceholder.typicode.com) và tự chạy migration |
-| `db:setup`   | `npm run db:setup`       | Chạy `db:seed` (tự gọi migration bên trong)               |
+| Tập lệnh     | Lệnh                      | Mô tả                                                 |
+|---------------|---------------------------|-------------------------------------------------------|
+| `db:migrate`  | `npm run db:migrate`      | Tạo 6 bảng (config.js nạp dotenv)                     |
+| `db:seed`     | `npm run db:seed`         | Lấy dữ liệu mẫu từ [JSONPlaceholder](https://jsonplaceholder.typicode.com), tự động chạy migrate |
+| `db:setup`    | `npm run db:setup`        | Chạy `db:seed` (bên trong gọi migrate)                 |
+| `test`        | `npm test`                | Chạy các bài kiểm thử tích hợp bằng vitest              |
+| `test:coverage` | `npm run test:coverage` | Chạy kiểm thử kèm báo cáo độ bao phủ V8                 |
 
 ---
 
 <a id="testing"></a>
 ## Kiểm thử
 
-```bash
-# Start server in test mode (uses .env.test: port 3001, separate DB, no rate limit)
-NODE_ENV=test npm start &
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. Mỗi lần chạy dùng một cơ sở dữ liệu SQLite tạm biệt lập và tắt giới hạn tần suất yêu cầu.
 
-# Run tests (they connect to localhost:3000 by default)
-npm test
-# or
-node tests/test.js
+```bash
+npm test              # Run all tests once
+npm run test:watch    # Watch mode
+npm run test:coverage # With coverage report
 ```
 
-Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm CRUD, route lồng nhau, lọc, header giới hạn tốc độ và xử lý lỗi 404.
-
+Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 ---
 
 <a id="implementation-notes"></a>
@@ -295,4 +299,4 @@ Kiểm thử tích hợp tự động xác minh mọi điểm cuối, bao gồm 
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh e295c7d67bf1. -->
+<!-- Bản dịch của phiên bản tiếng Anh 2f68d2eec073. -->
