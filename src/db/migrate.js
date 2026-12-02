@@ -1,5 +1,6 @@
 'use strict';
 
+/* v8 ignore next 3 */
 if (require.main === module) {
   const { loadEnv } = require('../load-env');
   loadEnv();
@@ -72,6 +73,7 @@ function migrate() {
   }
 }
 
+/* v8 ignore next 3 */
 if (require.main === module) {
   migrate();
 }
