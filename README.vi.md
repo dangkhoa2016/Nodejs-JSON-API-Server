@@ -290,6 +290,7 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 - **Cấu hình tập trung**: `src/config.js` đọc mọi biến môi trường và xuất tên camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
 - **Ghi nhật ký truy vấn SQL**: `src/sql-logger.js` xuất các Proxy `wrapDb`/`wrapStmt`, ghi lệnh gọi `exec`, `prepare`, `run`, `get` và `all` ra stderr. `src/database.js` dùng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
 - **Nhiều môi trường**: `src/config.js` nạp `src/load-env.js` ở cấp mô-đun để tự động nạp dotenv theo chuỗi ưu tiên dựa trên `NODE_ENV`. Máy chủ, migration và tập lệnh dữ liệu mẫu chỉ cần nạp `config.js` để nhận đúng biến môi trường. Production bỏ qua dotenv hoàn toàn và chỉ nhận biến từ môi trường triển khai.
+- **Nạp cấu hình giới hạn tần suất khi cần** — `src/middleware/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
 - **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
 - **CORS** bật trên mọi route.
 - **Tắt có kiểm soát**: xử lý `SIGINT` và `SIGTERM` để đóng máy chủ và kết nối Redis an toàn.
@@ -299,4 +300,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh 2f68d2eec073. -->
+<!-- Bản dịch của phiên bản tiếng Anh 99b2919dab49. -->
