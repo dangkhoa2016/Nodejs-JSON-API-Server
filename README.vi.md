@@ -187,11 +187,24 @@ json-api-server/
 │   ├── rate-limiter.js          # Rate limiter (Redis or in-memory fallback)
 │   └── redis.js                 # Pure-Node Redis client via RESP protocol over TCP
 ├── tests/
-│   ├── server.test.js           # Integration test suite (49 tests)
-│   ├── README.md                # Testing documentation
+│   ├── config/
+│   │   └── config.test.js           # Config defaults and env var branches
+│   ├── db/
+│   │   ├── database.test.js         # Database CRUD, pagination, search, sort
+│   │   ├── migrate.test.js          # Migration success and failure paths
+│   │   └── seed.test.js             # Seed with real DB + mocked deps, JSONPlaceholder fetch
+│   ├── middleware/
+│   │   └── rate-limiter.test.js     # In-memory and Redis rate limiter paths
+│   ├── redis/
+│   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options
+│   ├── server/
+│   │   └── coverage-printlog.test.js# Server ESM coverage via CJS cache injection
+│   ├── server.test.js               # API integration tests — real HTTP + SQLite (50 tests)
+│   ├── README.md                    # Testing documentation
 │   └── helpers/
-│       ├── index.js             # startServer / stopServer / request utilities
-│       └── seed.js              # Temp DB seeder for tests
+│       ├── coverage.js              # Test-coverage utilities (save/restore/setEnv/clearCjs)
+│       ├── index.js                 # startServer / stopServer / request utilities
+│       └── seed.js                  # Standalone script to create & seed temp DB
 ├── manual/
 │   ├── curl.sh                  # Quick curl commands
 │   └── inspect-queries.sql      # SQL queries for database inspection
@@ -271,12 +284,12 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. Mỗi lần chạy dùng một cơ sở dữ liệu SQLite tạm biệt lập và tắt giới hạn tần suất yêu cầu.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **101 bài kiểm thử trong 8 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
 npm run test:watch    # Watch mode
-npm run test:coverage # With coverage report
+npm run test:coverage # With coverage report (~92% statements, ~87% branches)
 ```
 
 Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
@@ -288,6 +301,8 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 - **Không có dependency khi chạy**: chỉ dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là dependency phát triển.
 - **Giao thức RESP thuần**: Redis client trong `src/redis.js` triển khai giao thức tuần tự hóa Redis qua socket TCP, không dùng thư viện bên thứ ba. Hỗ trợ mật khẩu `AUTH` và chuỗi kết nối `REDIS_URL`.
 - **Cấu hình tập trung**: `src/config.js` đọc mọi biến môi trường và xuất tên camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
+- **Nạp cấu hình giới hạn tần suất khi cần** — `src/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
+- **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
 - **Ghi nhật ký truy vấn SQL**: `src/sql-logger.js` xuất các Proxy `wrapDb`/`wrapStmt`, ghi lệnh gọi `exec`, `prepare`, `run`, `get` và `all` ra stderr. `src/database.js` dùng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
 - **Nhiều môi trường**: `src/config.js` nạp `src/load-env.js` ở cấp mô-đun để tự động nạp dotenv theo chuỗi ưu tiên dựa trên `NODE_ENV`. Máy chủ, migration và tập lệnh dữ liệu mẫu chỉ cần nạp `config.js` để nhận đúng biến môi trường. Production bỏ qua dotenv hoàn toàn và chỉ nhận biến từ môi trường triển khai.
 - **Nạp cấu hình giới hạn tần suất khi cần** — `src/middleware/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
@@ -300,4 +315,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh 99b2919dab49. -->
+<!-- Bản dịch của phiên bản tiếng Anh 5ace3dbc8876. -->
