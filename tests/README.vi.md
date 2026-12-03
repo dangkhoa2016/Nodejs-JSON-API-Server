@@ -23,18 +23,62 @@ npm run test:coverage    # Run with coverage report
 
 ```
 tests/
-  server.test.js         # API integration tests (49 tests)
+  config/
+    config.test.js                   # Config defaults and env var branches (6 tests)
+  db/
+    database.test.js                 # Database CRUD, pagination, search, sort (5 tests)
+    migrate.test.js                  # Migration success and failure paths (2 tests)
+    seed.test.js                     # Seed with real DB + mocked deps, JSONPlaceholder fetch (5 tests)
+  middleware/
+    rate-limiter.test.js             # In-memory and Redis rate limiter paths (6 tests)
+  redis/
+    redis.test.js                    # RESP protocol encoding/parsing, constructor options (25 tests)
+  server/
+    coverage-printlog.test.js        # Server ESM coverage via CJS cache injection (2 tests)
+  server.test.js                     # API integration tests — real HTTP + SQLite (50 tests)
   helpers/
-    index.js             # startServer / stopServer / request utilities
-    seed.js              # Standalone script to create & seed temp DB
+    coverage.js                      # Test-coverage utilities (save/restore/setEnv/clearCjs)
+    index.js                         # startServer / stopServer / request utilities
+    seed.js                          # Standalone script to create & seed temp DB
 ```
 
-**Tổng cộng: 49 bài kiểm thử trong 1 tệp.**
+**Tổng cộng: 101 bài kiểm thử trong 8 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
 
-Mỗi lần chạy tạo một cơ sở dữ liệu SQLite tạm thời, độc lập, sau đó thiết lập lược đồ, nạp dữ liệu mẫu và khởi động máy chủ trên cổng 3199. Thư mục tạm được dọn dẹp sau khi toàn bộ bài kiểm thử kết thúc. Cơ chế giới hạn tốc độ được tắt trong khi kiểm thử.
+<a id="integration-tests-servertestjs"></a>
+### Kiểm thử tích hợp (`server.test.js`)
+
+Mỗi lần chạy tạo một cơ sở dữ liệu SQLite tạm thời, độc lập, nạp dữ liệu kiểm thử bằng tiến trình con (`helpers/seed.js`), rồi khởi động máy chủ trên cổng 3199. Bài kiểm thử gửi yêu cầu HTTP thực để xác minh toàn bộ vòng đời của yêu cầu. Hàm hỗ trợ kiểm thử tắt cơ chế giới hạn tốc độ bằng `RATE_LIMIT_ENABLED=false`. Thư mục tạm được dọn dẹp sau khi toàn bộ bài kiểm thử kết thúc.
+
+<a id="unit-tests-testsconfig-testsdb-testsmiddleware-testsredis-testsserver"></a>
+### Kiểm thử đơn vị (`tests/config/`, `tests/db/`, `tests/middleware/`, `tests/redis/`, `tests/server/`)
+
+Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô-đun có một tệp kiểm thử riêng:
+
+| Mô-đun              | Tệp kiểm thử                    | Phương pháp |
+|---------------------|------------------------------|----------|
+| `config.js`         | `tests/config/config.test.js` | Nhập lại mô-đun với các giá trị `process.env` khác nhau |
+| `database.js`       | `tests/db/database.test.js`   | Dùng cơ sở dữ liệu `node:sqlite` thực với tệp tạm riêng cho mỗi bài kiểm thử |
+| `rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; gọi `createRateLimiter()` với cấu hình khác nhau trong từng bài kiểm thử |
+| `redis.js`          | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
+| `server.js`         | `tests/server/coverage-printlog.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
+| `migrate.js`        | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
+| `seed.js`           | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
+
+<a id="key-testing-patterns"></a>
+### Các kỹ thuật kiểm thử chính
+
+- **Chèn vào bộ nhớ đệm CJS**: Kiểm thử máy chủ chèn `database.js` giả lập vào `require.cache` của CJS trước khi nạp `server.js`, để các lần gọi `require()` của CommonJS nhận đúng mô-đun giả lập.
+- **Nạp cấu hình khi cần**: `rate-limiter.js` đọc cấu hình bên trong `createRateLimiter()` thay vì ở cấp mô-đun. Nhờ vậy, bài kiểm thử có thể tạo bộ giới hạn với các cấu hình khác nhau mà không cần nhập lại mô-đun.
+- **Tiêm phụ thuộc khi nạp dữ liệu mẫu**: `seed.js` nhận các tham số `database` và `fetch`, nên không cần giả lập `require('https')` và `require('../database')`.
+- **Chỉ thị đo độ bao phủ của V8**: Chú thích `/* v8 ignore */` loại trừ những nhánh mà V8 không theo dõi được qua chuỗi mô-đun CJS, chẳng hạn điểm vào CLI, trình xử lý tín hiệu và các phần đo không được giữa các worker.
+
+<a id="configuration"></a>
+## Cấu hình
+
+`vitest.config.js` đặt `NODE_ENV=test` và `PORT=3199`. Cơ chế giới hạn tốc độ **không** bị tắt trên toàn bộ bộ kiểm thử, mà chỉ bị tắt trong hàm hỗ trợ kiểm thử tích hợp (`tests/helpers/index.js`). Nhờ vậy, kiểm thử đơn vị có thể chạy bộ giới hạn tốc độ với các giá trị cấu hình thực.
 
 ## CI/CD
 
@@ -47,14 +91,23 @@ GitHub Actions (`.github/workflows/test.yml`) chạy kiểm thử trên Node.js 
 npm run test:coverage
 ```
 
-Các tệp chính được đo độ bao phủ:
+| Chỉ số      | Độ bao phủ |
+|-------------|----------|
+| Câu lệnh    | ~92%    |
+| Nhánh       | ~87%    |
+| Hàm         | ~90%    |
+| Dòng        | ~96%    |
 
-| Tệp        | Câu lệnh | Dòng |
-|-------------|-----------|-------|
-| server.js   | ~86%      | ~91%  |
-| database.js | ~92%      | ~97%  |
-| config.js   | 100%      | 100%  |
+Các tệp chính:
 
-Độ bao phủ của `rate-limiter.js` và `redis.js` thấp vì cơ chế giới hạn tốc độ bị tắt và Redis không khả dụng trong chế độ kiểm thử. Các tập lệnh CLI `migrate.js` và `seed.js` không được tính vì chúng chạy trong tiến trình con.
+| Tệp          | Câu lệnh | Dòng |
+|---------------|-----------|-------|
+| server.js     | ~86%      | ~91%  |
+| database.js   | ~92%      | ~97%  |
+| config.js     | 100%      | 100%  |
+| rate-limiter.js | ~90%    | ~95%  |
+| redis.js      | ~78%      | ~82%  |
 
-<!-- Bản dịch của phiên bản tiếng Anh 8d1f398444f3. -->
+Độ bao phủ của `rate-limiter.js` và `redis.js` chưa đầy đủ vì Redis không khả dụng trong chế độ kiểm thử, nên hệ thống chuyển sang dùng bộ nhớ. Các tập lệnh CLI `migrate.js` và `seed.js` cũng chưa được kiểm tra hết vì một số nhánh chạy trong tiến trình con.
+
+<!-- Bản dịch của phiên bản tiếng Anh 67e94135a2e7. -->
