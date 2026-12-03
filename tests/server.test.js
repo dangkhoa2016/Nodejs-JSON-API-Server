@@ -270,6 +270,14 @@ describe('POST — Create', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Invalid JSON body');
   });
+
+  it('POST with unknown column returns 400 from db error', async () => {
+    const res = await request('/api/users', {
+      method: 'POST',
+      body: { name: 'test', extra_col: 'value' },
+    });
+    expect(res.status).toBe(400);
+  });
 });
 
 describe('PATCH — Partial update', () => {
