@@ -30,7 +30,7 @@ npm run dev
 <a id="configuration"></a>
 ## Cấu hình
 
-`src/load-env.js` tải các tệp môi trường và được `src/config.js` chạy tự động. Các tệp hiện có trong chuỗi được tải với `override: false`: giá trị trong `process.env` và trong các tệp tải trước được ưu tiên. Biến môi trường hệ thống luôn có mức ưu tiên cao nhất (ví dụ: `PORT=5000 npm start`).
+`src/config/load-env.js` nạp các tệp môi trường (tự chạy qua `src/config/index.js`). Mọi tệp hiện có trong chuỗi đều được nạp với `override: false`, nên giá trị `process.env` và các tệp đứng trước được ưu tiên hơn các tệp sau. Biến môi trường hệ thống luôn có mức ưu tiên cao nhất (ví dụ `PORT=5000 npm start`).
 
 Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong **production**, ứng dụng **không dùng** `dotenv`; hãy đặt biến môi trường qua môi trường triển khai (systemd, Docker, Kubernetes, v.v.).
 
@@ -174,18 +174,22 @@ curl http://localhost:3000/health
 ```
 json-api-server/
 ├── bin/
-│   └── start.js                 # Entry point — loads .env via src/load-env.js, starts server
+│   └── start.js                 # Entry point — loads .env via src/config/load-env.js, starts server
 ├── src/
-│   ├── config.js                # Centralized config — auto-loads dotenv via load-env.js, exports camelCase
-│   ├── sql-logger.js            # Shared Proxy wrappers — logs exec/prepare/run/get/all to stderr
-│   ├── load-env.js              # Shared dotenv loader — auto-run on require, skips in production
-│   ├── server.js                # HTTP server, routing, middleware, handlers
-│   ├── database.js              # SQLite layer (node:sqlite) — CRUD operations (reads config.js)
+│   ├── config/
+│   │   ├── index.js              # Centralized config — auto-loads dotenv via load-env.js, exports camelCase
+│   │   └── load-env.js           # Shared dotenv loader — auto-run on require, skips in production
 │   ├── db/
-│   │   ├── migrate.js           # Table creation (standalone via npm run db:migrate)
-│   │   └── seed.js              # Fetches seed data from [JSONPlaceholder](https://jsonplaceholder.typicode.com) API, auto-runs migrate
-│   ├── rate-limiter.js          # Rate limiter (Redis or in-memory fallback)
-│   └── redis.js                 # Pure-Node Redis client via RESP protocol over TCP
+│   │   ├── index.js              # SQLite layer (node:sqlite) — CRUD operations (reads config)
+│   │   ├── migrate.js            # Table creation (standalone via npm run db:migrate)
+│   │   ├── seed.js               # Fetches seed data from JSONPlaceholder API, auto-runs migrate
+│   │   └── sql-logger.js         # Shared Proxy wrappers — logs exec/prepare/run/get/all to stderr
+│   ├── middleware/
+│   │   └── rate-limiter.js       # Rate limiter (Redis or in-memory fallback)
+│   ├── redis/
+│   │   └── index.js              # Pure-Node Redis client via RESP protocol over TCP
+│   └── server/
+│       └── index.js              # HTTP server, routing, middleware, handlers
 ├── tests/
 │   ├── config/
 │   │   └── config.test.js           # Config defaults and env var branches (6)
@@ -228,14 +232,14 @@ json-api-server/
 ### Luồng khởi động
 
 ```
-bin/start.js → src/load-env.js (loads .env per NODE_ENV, skipped in production)
-  → src/server.js
-      ├── src/config.js     (centralized config, auto-loads dotenv)
-      ├── src/database.js   (SQLite CRUD)
-      ├── src/redis.js      (pure RESP + AUTH + URL)
-      └── src/rate-limiter.js (Redis || in-memory, config loaded lazily per call)
+bin/start.js → src/config/load-env.js (loads .env per NODE_ENV, skipped in production)
+  → src/server/index.js
+      ├── src/config/index.js     (centralized config, auto-loads dotenv)
+      ├── src/db/index.js         (SQLite CRUD)
+      ├── src/redis/index.js      (pure RESP + AUTH + URL)
+      └── src/middleware/rate-limiter.js (Redis || in-memory, config loaded lazily per call)
 
-# Standalone scripts: npm run db:migrate / npm run db:seed / npm run db:setup (config.js loads dotenv automatically)
+# Standalone scripts: npm run db:migrate / npm run db:seed / npm run db:setup (config loads dotenv automatically)
 ```
 
 <a id="request-flow"></a>
@@ -301,14 +305,13 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 ## Ghi chú triển khai
 
 - **Không có dependency khi chạy**: chỉ dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là dependency phát triển.
-- **Giao thức RESP thuần**: Redis client trong `src/redis.js` triển khai giao thức tuần tự hóa Redis qua socket TCP, không dùng thư viện bên thứ ba. Hỗ trợ mật khẩu `AUTH` và chuỗi kết nối `REDIS_URL`.
-- **Cấu hình tập trung**: `src/config.js` đọc mọi biến môi trường và xuất tên camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
-- **Nạp cấu hình giới hạn tần suất khi cần** — `src/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
+- **Giao thức RESP thuần** — trình khách Redis trong `src/redis/index.js` triển khai giao thức tuần tự hóa Redis trên socket TCP thô mà không dùng thư viện bên thứ ba. Hỗ trợ xác thực mật khẩu bằng `AUTH` và chuỗi kết nối `REDIS_URL`.
+- **Cấu hình tập trung** — tất cả biến môi trường được đọc trong `src/config/index.js` và xuất dưới dạng camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
+- **Nạp cấu hình giới hạn tần suất khi cần** — `src/middleware/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
 - **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
 - **Ghi nhật ký truy vấn SQL**: `src/sql-logger.js` xuất các Proxy `wrapDb`/`wrapStmt`, ghi lệnh gọi `exec`, `prepare`, `run`, `get` và `all` ra stderr. `src/database.js` dùng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
 - **Nhiều môi trường**: `src/config.js` nạp `src/load-env.js` ở cấp mô-đun để tự động nạp dotenv theo chuỗi ưu tiên dựa trên `NODE_ENV`. Máy chủ, migration và tập lệnh dữ liệu mẫu chỉ cần nạp `config.js` để nhận đúng biến môi trường. Production bỏ qua dotenv hoàn toàn và chỉ nhận biến từ môi trường triển khai.
-- **Nạp cấu hình giới hạn tần suất khi cần** — `src/middleware/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
-- **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
+- **Hỗ trợ nhiều môi trường** — `src/config/index.js` gọi `src/config/load-env.js` ở cấp mô-đun để nạp lần lượt các tệp dotenv theo thứ tự ưu tiên với `override: false`. Các giá trị có sẵn trong `process.env` và tệp đứng trước được ưu tiên hơn tệp sau. Các thành phần (máy chủ, migrate và seed) chỉ cần gọi `src/config/index.js` để nhận đúng giá trị. Trong môi trường production, dotenv bị bỏ qua hoàn toàn; biến môi trường phải do môi trường triển khai cung cấp.
 - **CORS** bật trên mọi route.
 - **Tắt có kiểm soát**: xử lý `SIGINT` và `SIGTERM` để đóng máy chủ và kết nối Redis an toàn.
 
@@ -317,4 +320,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh c6fc48a64f51. -->
+<!-- Bản dịch của phiên bản tiếng Anh 4e0bce75696d. -->
