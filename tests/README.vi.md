@@ -59,24 +59,24 @@ Mỗi lần chạy tạo một cơ sở dữ liệu SQLite tạm thời, độc 
 
 Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô-đun có một tệp kiểm thử riêng:
 
-| Mô-đun              | Tệp kiểm thử                    | Phương pháp |
-|---------------------|------------------------------|----------|
-| `config.js`         | `tests/config/config.test.js` | Nhập lại mô-đun với các giá trị `process.env` khác nhau |
-| `database.js`       | `tests/db/database.test.js`   | Dùng cơ sở dữ liệu `node:sqlite` thực với tệp tạm riêng cho mỗi bài kiểm thử |
-| `rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; gọi `createRateLimiter()` với cấu hình khác nhau trong từng bài kiểm thử |
-| `redis.js`          | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
-| `server.js`         | `tests/server/coverage-printlog.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
-| `server.js`         | `tests/server/server.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
-| `migrate.js`        | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
-| `seed.js`           | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
-| `sql-logger.js`     | `tests/db/sql-logger.test.js`| Kiểm tra hành vi lớp bọc proxy với exec/prepare/run/get/all |
+| Mô-đun                         | Tệp kiểm thử                    | Phương pháp |
+|--------------------------------|------------------------------|----------|
+| `config/index.js`              | `tests/config/config.test.js` | Nhập lại mô-đun với các giá trị `process.env` khác nhau |
+| `db/index.js`                  | `tests/db/database.test.js`   | Dùng cơ sở dữ liệu `node:sqlite` thực với tệp tạm riêng cho mỗi bài kiểm thử |
+| `middleware/rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; gọi `createRateLimiter()` với cấu hình khác nhau trong từng bài kiểm thử |
+| `redis/index.js`               | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
+| `server/index.js`              | `tests/server/coverage-printlog.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
+| `server/index.js`              | `tests/server/server.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
+| `db/migrate.js`                | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
+| `db/seed.js`                   | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
+| `db/sql-logger.js`             | `tests/db/sql-logger.test.js`| Kiểm tra hành vi lớp bọc proxy với exec/prepare/run/get/all |
 
 <a id="key-testing-patterns"></a>
 ### Các kỹ thuật kiểm thử chính
 
-- **Chèn vào bộ nhớ đệm CJS**: Kiểm thử máy chủ chèn `database.js` giả lập vào `require.cache` của CJS trước khi nạp `server.js`, để các lần gọi `require()` của CommonJS nhận đúng mô-đun giả lập.
-- **Nạp cấu hình khi cần**: `rate-limiter.js` đọc cấu hình bên trong `createRateLimiter()` thay vì ở cấp mô-đun. Nhờ vậy, bài kiểm thử có thể tạo bộ giới hạn với các cấu hình khác nhau mà không cần nhập lại mô-đun.
-- **Tiêm phụ thuộc khi nạp dữ liệu mẫu**: `seed.js` nhận các tham số `database` và `fetch`, nên không cần giả lập `require('https')` và `require('../database')`.
+- **Chèn vào bộ nhớ đệm CJS**: Kiểm thử máy chủ chèn `db/index.js` giả lập vào `require.cache` của CJS trước khi nạp `server/index.js`, để các lần gọi `require()` của CommonJS nhận đúng mô-đun giả lập.
+- **Nạp cấu hình khi cần**: `middleware/rate-limiter.js` đọc cấu hình bên trong `createRateLimiter()` thay vì ở cấp mô-đun. Nhờ vậy, bài kiểm thử có thể tạo bộ giới hạn với các cấu hình khác nhau mà không cần nhập lại mô-đun.
+- **Tiêm phụ thuộc khi nạp dữ liệu mẫu**: `db/seed.js` nhận các tham số `database` và `fetch`, nên không cần giả lập `require('https')` và `require('../db')`.
 - **Chỉ thị đo độ bao phủ của V8**: Chú thích `/* v8 ignore */` loại trừ những nhánh mà V8 không theo dõi được qua chuỗi mô-đun CJS, chẳng hạn điểm vào CLI, trình xử lý tín hiệu và các phần đo không được giữa các worker.
 
 <a id="configuration"></a>
@@ -104,4 +104,4 @@ npm run test:coverage
 
 Tất cả tệp mã nguồn đạt độ bao phủ ở mức trung bình. Các phần có độ bao phủ thấp gồm `rate-limiter.js` và `redis.js` (Redis không khả dụng trong chế độ kiểm thử, nên hệ thống chuyển sang dùng bộ nhớ); các nhánh CLI của `migrate.js` và `seed.js` chạy trong tiến trình con.
 
-<!-- Bản dịch của phiên bản tiếng Anh 9ca8264d7c41. -->
+<!-- Bản dịch của phiên bản tiếng Anh bd275f707301. -->
