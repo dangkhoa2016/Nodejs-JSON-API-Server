@@ -29,26 +29,28 @@ tests/
     database.test.js                 # Database CRUD, pagination, search, sort (5 tests)
     migrate.test.js                  # Migration success and failure paths (2 tests)
     seed.test.js                     # Seed with real DB + mocked deps, JSONPlaceholder fetch (5 tests)
+    sql-logger.test.js               # SQL query logger wrapping tests (5 tests)
   middleware/
     rate-limiter.test.js             # In-memory and Redis rate limiter paths (6 tests)
   redis/
     redis.test.js                    # RESP protocol encoding/parsing, constructor options (25 tests)
   server/
     coverage-printlog.test.js        # Server ESM coverage via CJS cache injection (2 tests)
-  server.test.js                     # API integration tests — real HTTP + SQLite (50 tests)
+    integration.test.js              # API integration tests — real HTTP + SQLite (50 tests)
+    server.test.js                   # Server request handler and startup paths (5 tests)
   helpers/
-    coverage.js                      # Test-coverage utilities (save/restore/setEnv/clearCjs)
+    coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs)
     index.js                         # startServer / stopServer / request utilities
     seed.js                          # Standalone script to create & seed temp DB
 ```
 
-**Tổng cộng: 101 bài kiểm thử trong 8 tệp.**
+**Tổng cộng: 111 bài kiểm thử trong 10 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
 
-<a id="integration-tests-servertestjs"></a>
-### Kiểm thử tích hợp (`server.test.js`)
+<a id="integration-tests-testsserverintegrationtestjs"></a>
+### Kiểm thử tích hợp (`tests/server/integration.test.js`)
 
 Mỗi lần chạy tạo một cơ sở dữ liệu SQLite tạm thời, độc lập, nạp dữ liệu kiểm thử bằng tiến trình con (`helpers/seed.js`), rồi khởi động máy chủ trên cổng 3199. Bài kiểm thử gửi yêu cầu HTTP thực để xác minh toàn bộ vòng đời của yêu cầu. Hàm hỗ trợ kiểm thử tắt cơ chế giới hạn tốc độ bằng `RATE_LIMIT_ENABLED=false`. Thư mục tạm được dọn dẹp sau khi toàn bộ bài kiểm thử kết thúc.
 
@@ -64,8 +66,10 @@ Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô
 | `rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; gọi `createRateLimiter()` với cấu hình khác nhau trong từng bài kiểm thử |
 | `redis.js`          | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
 | `server.js`         | `tests/server/coverage-printlog.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
+| `server.js`         | `tests/server/server.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
 | `migrate.js`        | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
 | `seed.js`           | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
+| `sql-logger.js`     | `tests/db/sql-logger.test.js`| Kiểm tra hành vi lớp bọc proxy với exec/prepare/run/get/all |
 
 <a id="key-testing-patterns"></a>
 ### Các kỹ thuật kiểm thử chính
@@ -94,20 +98,10 @@ npm run test:coverage
 | Chỉ số      | Độ bao phủ |
 |-------------|----------|
 | Câu lệnh    | ~92%    |
-| Nhánh       | ~87%    |
-| Hàm         | ~90%    |
-| Dòng        | ~96%    |
+| Nhánh       | ~89%    |
+| Hàm         | ~93%    |
+| Dòng        | ~94%    |
 
-Các tệp chính:
+Tất cả tệp mã nguồn đạt độ bao phủ ở mức trung bình. Các phần có độ bao phủ thấp gồm `rate-limiter.js` và `redis.js` (Redis không khả dụng trong chế độ kiểm thử, nên hệ thống chuyển sang dùng bộ nhớ); các nhánh CLI của `migrate.js` và `seed.js` chạy trong tiến trình con.
 
-| Tệp          | Câu lệnh | Dòng |
-|---------------|-----------|-------|
-| server.js     | ~86%      | ~91%  |
-| database.js   | ~92%      | ~97%  |
-| config.js     | 100%      | 100%  |
-| rate-limiter.js | ~90%    | ~95%  |
-| redis.js      | ~78%      | ~82%  |
-
-Độ bao phủ của `rate-limiter.js` và `redis.js` chưa đầy đủ vì Redis không khả dụng trong chế độ kiểm thử, nên hệ thống chuyển sang dùng bộ nhớ. Các tập lệnh CLI `migrate.js` và `seed.js` cũng chưa được kiểm tra hết vì một số nhánh chạy trong tiến trình con.
-
-<!-- Bản dịch của phiên bản tiếng Anh 67e94135a2e7. -->
+<!-- Bản dịch của phiên bản tiếng Anh 9ca8264d7c41. -->
