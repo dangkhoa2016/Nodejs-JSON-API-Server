@@ -23,16 +23,16 @@ afterAll(() => {
   } catch {}
 });
 
-vi.mock('../../src/load-env.js', () => ({ loadEnv: () => {} }));
-vi.mock('../../src/config.js', () => configMockFactory());
+vi.mock('../../src/config/load-env.js', () => ({ loadEnv: () => {} }));
+vi.mock('../../src/config/index.js', () => configMockFactory());
 
 describe('seed.js', () => {
   afterEach(() => {
     clearCjs(
       '../../src/db/seed.js',
       '../../src/db/migrate.js',
-      '../../src/database.js',
-      '../../src/config.js',
+      '../../src/db/index.js',
+      '../../src/config/index.js',
     );
   });
 
