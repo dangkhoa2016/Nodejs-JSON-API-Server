@@ -59,6 +59,7 @@ Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong 
 | `RATE_LIMIT_WINDOW_MS` | `60000`     | Khoảng tính giới hạn, đơn vị ms (mặc định 1 phút) |
 | `SEED_API_BASE_URL`    | `https://jsonplaceholder.typicode.com` | URL cơ sở của API cung cấp dữ liệu mẫu |
 | `MAX_BODY_SIZE`        | `1048576`   | Kích thước tối đa của nội dung yêu cầu, tính bằng byte (tối thiểu 1) |
+| `DEFAULT_PAGE_SIZE`   | `10`        | Số kết quả mặc định mỗi trang khi phân trang bằng `_page` và `_limit` |
 
 ---
 
@@ -88,8 +89,8 @@ Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong 
 | `PATCH`  | `/api/:table/:id`           | Cập nhật một phần            |
 | `DELETE` | `/api/:table/:id`           | Xóa tài nguyên               |
 
-<a id="query-string-filtering"></a>
-### Lọc bằng tham số truy vấn
+<a id="query-string-filtering--pagination"></a>
+### Lọc và phân trang bằng tham số truy vấn
 
 ```bash
 # Filter posts by userId
@@ -103,6 +104,60 @@ GET /api/comments?postId=1
 ```
 
 Các cột lọc được tùy theo bảng (ví dụ: `title`, `email`, `username`). Trường `completed` nhận chuỗi `true` hoặc `false`.
+
+<a id="pagination"></a>
+### Phân trang
+
+| Tham số   | Mô tả                                          | Ví dụ                        |
+|-----------|------------------------------------------------|------------------------------|
+| `_page`   | Số trang (bắt đầu từ 1), dùng với `_limit`     | `?_page=1&_limit=10`        |
+| `_limit`  | Số mục mỗi trang (mặc định: `DEFAULT_PAGE_SIZE`)  | `?_page=2&_limit=5`         |
+| `_start`  | Chỉ số bắt đầu của đoạn cần lấy                 | `?_start=10&_end=20`        |
+| `_end`    | Chỉ số kết thúc (không bao gồm) của đoạn cần lấy | `?_start=0&_end=5`          |
+
+<a id="search"></a>
+### Tìm kiếm
+
+Tìm trong các cột văn bản bằng tham số `q`. Những cột có thể tìm kiếm thay đổi theo từng bảng:
+
+| Bảng       | Cột có thể tìm kiếm                         |
+|------------|-------------------------------------------|
+| `users`    | `name`, `username`, `email`               |
+| `posts`    | `title`, `body`                           |
+| `comments` | `name`, `email`, `body`                   |
+| `albums`   | `title`                                   |
+| `photos`   | `title`                                   |
+| `todos`    | `title`                                   |
+
+```bash
+# Search posts by title or body
+GET /api/posts?q=first
+
+# Combine search with filter
+GET /api/posts?q=Post&userId=1
+
+# Search todos
+GET /api/todos?q=groceries
+```
+
+<a id="sorting"></a>
+### Sắp xếp
+
+| Tham số  | Giá trị        | Mô tả                                 |
+|----------|----------------|--------------------------------------|
+| `_sort`  | tên cột        | Cột dùng để sắp xếp                   |
+| `_order` | `asc` / `desc` | Thứ tự sắp xếp (mặc định: `asc`)    |
+
+```bash
+# Sort posts by title ascending
+GET /api/posts?_sort=title&_order=asc
+
+# Sort posts by title descending
+GET /api/posts?_sort=title&_order=desc
+
+# Combine sort with pagination
+GET /api/posts?_sort=id&_order=desc&_limit=2
+```
 
 <a id="system-endpoints"></a>
 ### Điểm cuối hệ thống
@@ -195,7 +250,7 @@ json-api-server/
 │   │   ├── config.test.js           # Config defaults and env var branches (8)
 │   │   └── load-env.test.js         # Load-env file loading chain and error paths (7)
 │   ├── db/
-│   │   ├── database.test.js         # Database CRUD, pagination, search, sort (5)
+│   │   ├── database.test.js         # Database CRUD, pagination, search, sort, SQL injection (9)
 │   │   ├── migrate.test.js          # Migration success and failure paths (2)
 │   │   ├── seed.test.js             # Seed with real DB + mocked deps, JSONPlaceholder fetch (5)
 │   │   └── sql-logger.test.js       # SQL query logger wrapping (5)
@@ -205,7 +260,7 @@ json-api-server/
 │   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options (25)
 │   ├── server/
 │   │   ├── coverage-printlog.test.js # V8 coverage: printLog, startServer, 500 catch (3)
-│   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (50)
+│   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (62)
 │   │   └── server.test.js           # Server request handler and startup paths (5)
 │   ├── README.md                    # Testing documentation
 │   └── helpers/
@@ -291,7 +346,7 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **121 bài kiểm thử trong 11 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **142 bài kiểm thử trong 11 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
@@ -310,9 +365,9 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 - **Cấu hình tập trung** — tất cả biến môi trường được đọc trong `src/config/index.js` và xuất dưới dạng camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
 - **Nạp cấu hình giới hạn tần suất khi cần** — `src/middleware/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
 - **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
-- **Ghi nhật ký truy vấn SQL**: `src/sql-logger.js` xuất các Proxy `wrapDb`/`wrapStmt`, ghi lệnh gọi `exec`, `prepare`, `run`, `get` và `all` ra stderr. `src/database.js` dùng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
-- **Nhiều môi trường**: `src/config.js` nạp `src/load-env.js` ở cấp mô-đun để tự động nạp dotenv theo chuỗi ưu tiên dựa trên `NODE_ENV`. Máy chủ, migration và tập lệnh dữ liệu mẫu chỉ cần nạp `config.js` để nhận đúng biến môi trường. Production bỏ qua dotenv hoàn toàn và chỉ nhận biến từ môi trường triển khai.
+- **Ghi nhật ký truy vấn SQL** — `src/db/sql-logger.js` xuất các bộ bọc Proxy `wrapDb` và `wrapStmt` để ghi lại các lệnh gọi `exec`, `prepare`, `run`, `get` và `all` vào stderr. `src/db/index.js` sử dụng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
 - **Hỗ trợ nhiều môi trường** — `src/config/index.js` gọi `src/config/load-env.js` ở cấp mô-đun để nạp lần lượt các tệp dotenv theo thứ tự ưu tiên với `override: false`. Các giá trị có sẵn trong `process.env` và tệp đứng trước được ưu tiên hơn tệp sau. Các thành phần (máy chủ, migrate và seed) chỉ cần gọi `src/config/index.js` để nhận đúng giá trị. Trong môi trường production, dotenv bị bỏ qua hoàn toàn; biến môi trường phải do môi trường triển khai cung cấp.
+- **Ngăn chèn mã SQL** — `src/db/index.js` xác thực `_sort` theo danh sách cột được cho phép và đặt định danh trong `""`; các ký tự đại diện LIKE (`%`, `_`) được thoát để ngăn chèn mã qua tham số `q`
 - **CORS** bật trên mọi route.
 - **Tắt có kiểm soát**: xử lý `SIGINT` và `SIGTERM` để đóng máy chủ và kết nối Redis an toàn.
 
@@ -321,4 +376,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh 4fec5a712b50. -->
+<!-- Bản dịch của phiên bản tiếng Anh c2e460fbc91a. -->
