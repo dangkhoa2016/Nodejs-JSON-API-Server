@@ -43,9 +43,10 @@ tests/
     coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs)
     index.js                         # startServer / stopServer / request utilities
     seed.js                          # Standalone script to create & seed temp DB
+    seed-settings-coverage.test.js   # Seed-settings.js V8 coverage (2 tests)
 ```
 
-**Tổng cộng: 143 bài kiểm thử trong 11 tệp.**
+**Tổng cộng: 145 bài kiểm thử trong 12 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
@@ -70,6 +71,7 @@ Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô
 | `server/index.js` (ESM)        | `tests/server/coverage-printlog.test.js` | Dùng `import()` động để V8 theo dõi printLog, startServer và nhánh bắt lỗi 500 |
 | `db/migrate.js`                | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
 | `db/seed.js`                   | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
+| `db/seed-settings.js`          | `tests/seed-settings-coverage.test.js` | Các nhánh dùng cơ sở dữ liệu thực và giả lập (độ bao phủ V8) |
 | `db/sql-logger.js`             | `tests/db/sql-logger.test.js`| Kiểm tra hành vi lớp bọc proxy với exec/prepare/run/get/all |
 
 <a id="key-testing-patterns"></a>
@@ -105,4 +107,4 @@ npm run test:coverage
 
 Tất cả tệp mã nguồn đạt độ bao phủ cao. Phần chính có độ bao phủ thấp là các nhánh CLI của `seed.js` (25% số hàm, 86.3% số câu lệnh): điểm vào `seedDatabase()` và trình xử lý `process.on('uncaughtException')` chạy trong tiến trình con nên không được V8 theo dõi.
 
-<!-- Bản dịch của phiên bản tiếng Anh e0992246df15. -->
+<!-- Bản dịch của phiên bản tiếng Anh 4a4b802fb879. -->
