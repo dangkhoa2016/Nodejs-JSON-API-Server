@@ -2,7 +2,7 @@
 
 > 🌐 Ngôn ngữ: [English](README.md) | **Tiếng Việt**
 
-REST API tương thích với JSONPlaceholder, được xây dựng **chỉ bằng các mô-đun tích hợp của Node.js** và không có dependency khi chạy. Dự án dùng `node:sqlite` để lưu trữ và Redis client tự triển khai giao thức RESP qua socket TCP.
+API REST tương thích JSONPlaceholder, xây dựng **chỉ bằng các mô-đun tích hợp của Node.js**, với ít phụ thuộc khi chạy. Dùng `node:sqlite` để lưu trữ và trình khách Redis tự triển khai giao thức RESP thô trên socket TCP.
 
 <a id="requirements"></a>
 ## Yêu cầu
@@ -233,11 +233,13 @@ json-api-server/
 ├── src/
 │   ├── config/
 │   │   ├── index.js              # Centralized config — auto-loads dotenv via load-env.js, exports camelCase
-│   │   └── load-env.js           # Shared dotenv loader — auto-run on require, skips in production
+│   │   ├── load-env.js           # Shared dotenv loader — auto-run on require, skips in production
+│   │   └── setting-defs.js       # Setting definitions for 14 env vars (NODE_ENV, PORT, ADMIN_KEY, etc.)
 │   ├── db/
 │   │   ├── index.js              # SQLite layer (node:sqlite) — CRUD operations (reads config)
 │   │   ├── migrate.js            # Table creation (standalone via npm run db:migrate)
 │   │   ├── seed.js               # Fetches seed data from JSONPlaceholder API, auto-runs migrate
+│   │   ├── seed-settings.js      # Seeds 14 env vars (NODE_ENV, PORT, ADMIN_KEY, etc.) into settings table
 │   │   └── sql-logger.js         # Shared Proxy wrappers — logs exec/prepare/run/get/all to stderr
 │   ├── middleware/
 │   │   └── rate-limiter.js       # Rate limiter (Redis or in-memory fallback)
@@ -260,13 +262,14 @@ json-api-server/
 │   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options (25)
 │   ├── server/
 │   │   ├── coverage-printlog.test.js # V8 coverage: printLog, startServer, 500 catch (3)
-│   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (62)
+│   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (63)
 │   │   └── server.test.js           # Server request handler and startup paths (5)
 │   ├── README.md                    # Testing documentation
 │   └── helpers/
 │       ├── coverage.js              # Test-coverage utilities (save/restore/setEnv/clearCjs)
 │       ├── index.js                 # startServer / stopServer / request utilities
 │       └── seed.js                  # Standalone script to create & seed temp DB
+│   └── seed-settings-coverage.test.js  # Seed-settings.js V8 coverage (2)
 ├── manual/
 │   ├── curl.sh                  # Quick curl commands
 │   └── inspect-queries.sql      # SQL queries for database inspection
@@ -310,7 +313,7 @@ HTTP Request → CORS headers → Rate limiter → Route parser → Handler → 
 <a id="database"></a>
 ## Cơ sở dữ liệu
 
-- **6 bảng:** `users`, `posts`, `comments`, `albums`, `photos`, `todos`
+- **7 bảng:** `users`, `posts`, `comments`, `albums`, `photos`, `todos`, `settings`
 - **Chế độ WAL** giúp cải thiện hiệu suất đọc đồng thời.
 - **Khóa ngoại** được áp dụng qua `PRAGMA foreign_keys=ON`.
 - **Dữ liệu mẫu** được lấy từ [JSONPlaceholder](https://jsonplaceholder.typicode.com) trong lần chạy đầu:
@@ -320,6 +323,7 @@ HTTP Request → CORS headers → Rate limiter → Route parser → Handler → 
   - 100 album
   - 5.000 ảnh
   - 200 việc cần làm
+  - 14 thiết lập (biến môi trường: `NODE_ENV`, `PORT`, `DB_PATH`, `DEBUG_SQL`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD`, `REDIS_URL`, `RATE_LIMIT_ENABLED`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS`, `DEFAULT_PAGE_SIZE`, `ADMIN_KEY`)
 
 <a id="helper-script"></a>
 ### Tập lệnh hỗ trợ
@@ -335,9 +339,10 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 
 | Tập lệnh     | Lệnh                      | Mô tả                                                 |
 |---------------|---------------------------|-------------------------------------------------------|
-| `db:migrate`  | `npm run db:migrate`      | Tạo 6 bảng (config.js nạp dotenv)                     |
-| `db:seed`     | `npm run db:seed`         | Lấy dữ liệu mẫu từ [JSONPlaceholder](https://jsonplaceholder.typicode.com), tự động chạy migrate |
-| `db:setup`    | `npm run db:setup`        | Chạy `db:seed` (bên trong gọi migrate)                 |
+| `db:migrate`  | `npm run db:migrate`      | Tạo 7 bảng (config.js nạp dotenv)                     |
+| `db:seed`     | `npm run db:seed`         | Lấy dữ liệu mẫu từ [JSONPlaceholder](https://jsonplaceholder.typicode.com), tự động chạy migrate và seed-settings |
+| `db:seed-settings` | `npm run db:seed-settings` | Nạp biến môi trường vào bảng `settings` (config.js nạp dotenv) |
+| `db:setup`    | `npm run db:setup`        | Chạy `db:seed` và `db:seed-settings` (migrate, JSONPlaceholder và thiết lập từ môi trường) |
 | `test`        | `npm test`                | Chạy các bài kiểm thử tích hợp bằng vitest              |
 | `test:coverage` | `npm run test:coverage` | Chạy kiểm thử kèm báo cáo độ bao phủ V8                 |
 
@@ -346,7 +351,7 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **142 bài kiểm thử trong 11 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **145 bài kiểm thử trong 12 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
@@ -360,7 +365,7 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 <a id="implementation-notes"></a>
 ## Ghi chú triển khai
 
-- **Không có dependency khi chạy**: chỉ dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là dependency phát triển.
+- **Ít phụ thuộc khi chạy** — chỉ dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là phụ thuộc phát triển.
 - **Giao thức RESP thuần** — trình khách Redis trong `src/redis/index.js` triển khai giao thức tuần tự hóa Redis trên socket TCP thô mà không dùng thư viện bên thứ ba. Hỗ trợ xác thực mật khẩu bằng `AUTH` và chuỗi kết nối `REDIS_URL`.
 - **Cấu hình tập trung** — tất cả biến môi trường được đọc trong `src/config/index.js` và xuất dưới dạng camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
 - **Nạp cấu hình giới hạn tần suất khi cần** — `src/middleware/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
@@ -376,4 +381,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh c2e460fbc91a. -->
+<!-- Bản dịch của phiên bản tiếng Anh a8b0d5161eeb. -->
