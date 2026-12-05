@@ -25,6 +25,7 @@ npm run test:coverage    # Run with coverage report
 tests/
   config/
     config.test.js                   # Config defaults and env var branches (8 tests)
+    load-env.test.js                 # Load-env file loading chain and error paths (7 tests)
   db/
     database.test.js                 # Database CRUD, pagination, search, sort (5 tests)
     migrate.test.js                  # Migration success and failure paths (2 tests)
@@ -44,7 +45,7 @@ tests/
     seed.js                          # Standalone script to create & seed temp DB
 ```
 
-**Tổng cộng: 114 bài kiểm thử trong 10 tệp.**
+**Tổng cộng: 121 bài kiểm thử trong 11 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
@@ -104,4 +105,4 @@ npm run test:coverage
 
 Tất cả tệp mã nguồn đạt độ bao phủ cao. Phần chính có độ bao phủ thấp là các nhánh CLI của `seed.js` (25% số hàm, 86.3% số câu lệnh): điểm vào `seedDatabase()` và trình xử lý `process.on('uncaughtException')` chạy trong tiến trình con nên không được V8 theo dõi.
 
-<!-- Bản dịch của phiên bản tiếng Anh 999eec0dd306. -->
+<!-- Bản dịch của phiên bản tiếng Anh 6a88336cb2bc. -->
