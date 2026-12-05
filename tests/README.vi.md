@@ -24,7 +24,7 @@ npm run test:coverage    # Run with coverage report
 ```
 tests/
   config/
-    config.test.js                   # Config defaults and env var branches (6 tests)
+    config.test.js                   # Config defaults and env var branches (8 tests)
   db/
     database.test.js                 # Database CRUD, pagination, search, sort (5 tests)
     migrate.test.js                  # Migration success and failure paths (2 tests)
@@ -35,7 +35,7 @@ tests/
   redis/
     redis.test.js                    # RESP protocol encoding/parsing, constructor options (25 tests)
   server/
-    coverage-printlog.test.js        # Server ESM coverage via CJS cache injection (2 tests)
+    coverage-printlog.test.js        # V8 coverage: printLog, startServer, 500 catch (3 tests)
     integration.test.js              # API integration tests — real HTTP + SQLite (50 tests)
     server.test.js                   # Server request handler and startup paths (5 tests)
   helpers/
@@ -44,7 +44,7 @@ tests/
     seed.js                          # Standalone script to create & seed temp DB
 ```
 
-**Tổng cộng: 111 bài kiểm thử trong 10 tệp.**
+**Tổng cộng: 114 bài kiểm thử trong 10 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
@@ -65,8 +65,8 @@ Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô
 | `db/index.js`                  | `tests/db/database.test.js`   | Dùng cơ sở dữ liệu `node:sqlite` thực với tệp tạm riêng cho mỗi bài kiểm thử |
 | `middleware/rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; gọi `createRateLimiter()` với cấu hình khác nhau trong từng bài kiểm thử |
 | `redis/index.js`               | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
-| `server/index.js`              | `tests/server/coverage-printlog.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
 | `server/index.js`              | `tests/server/server.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
+| `server/index.js` (ESM)        | `tests/server/coverage-printlog.test.js` | Dùng `import()` động để V8 theo dõi printLog, startServer và nhánh bắt lỗi 500 |
 | `db/migrate.js`                | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
 | `db/seed.js`                   | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
 | `db/sql-logger.js`             | `tests/db/sql-logger.test.js`| Kiểm tra hành vi lớp bọc proxy với exec/prepare/run/get/all |
@@ -97,11 +97,11 @@ npm run test:coverage
 
 | Chỉ số      | Độ bao phủ |
 |-------------|----------|
-| Câu lệnh    | ~92%    |
-| Nhánh       | ~89%    |
-| Hàm         | ~93%    |
-| Dòng        | ~94%    |
+| Câu lệnh    | ~98%    |
+| Nhánh       | ~98%    |
+| Hàm         | ~96%    |
+| Dòng        | ~98%    |
 
-Tất cả tệp mã nguồn đạt độ bao phủ ở mức trung bình. Các phần có độ bao phủ thấp gồm `rate-limiter.js` và `redis.js` (Redis không khả dụng trong chế độ kiểm thử, nên hệ thống chuyển sang dùng bộ nhớ); các nhánh CLI của `migrate.js` và `seed.js` chạy trong tiến trình con.
+Tất cả tệp mã nguồn đạt độ bao phủ cao. Phần chính có độ bao phủ thấp là các nhánh CLI của `seed.js` (25% số hàm, 86.3% số câu lệnh): điểm vào `seedDatabase()` và trình xử lý `process.on('uncaughtException')` chạy trong tiến trình con nên không được V8 theo dõi.
 
-<!-- Bản dịch của phiên bản tiếng Anh bd275f707301. -->
+<!-- Bản dịch của phiên bản tiếng Anh 999eec0dd306. -->
