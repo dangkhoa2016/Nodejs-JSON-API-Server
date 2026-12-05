@@ -192,7 +192,8 @@ json-api-server/
 │       └── index.js              # HTTP server, routing, middleware, handlers
 ├── tests/
 │   ├── config/
-│   │   └── config.test.js           # Config defaults and env var branches (8)
+│   │   ├── config.test.js           # Config defaults and env var branches (8)
+│   │   └── load-env.test.js         # Load-env file loading chain and error paths (7)
 │   ├── db/
 │   │   ├── database.test.js         # Database CRUD, pagination, search, sort (5)
 │   │   ├── migrate.test.js          # Migration success and failure paths (2)
@@ -290,7 +291,7 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **114 bài kiểm thử trong 10 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **121 bài kiểm thử trong 11 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
@@ -320,4 +321,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh 3951f09e9f92. -->
+<!-- Bản dịch của phiên bản tiếng Anh 4fec5a712b50. -->
