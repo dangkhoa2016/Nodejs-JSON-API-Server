@@ -27,7 +27,7 @@ tests/
     config.test.js                   # Config defaults and env var branches (8 tests)
     load-env.test.js                 # Load-env file loading chain and error paths (7 tests)
   db/
-    database.test.js                 # Database CRUD, pagination, search, sort (5 tests)
+    database.test.js                 # Database CRUD, pagination, search, sort, SQL injection (10 tests)
     migrate.test.js                  # Migration success and failure paths (2 tests)
     seed.test.js                     # Seed with real DB + mocked deps, JSONPlaceholder fetch (5 tests)
     sql-logger.test.js               # SQL query logger wrapping tests (5 tests)
@@ -37,7 +37,7 @@ tests/
     redis.test.js                    # RESP protocol encoding/parsing, constructor options (25 tests)
   server/
     coverage-printlog.test.js        # V8 coverage: printLog, startServer, 500 catch (3 tests)
-    integration.test.js              # API integration tests — real HTTP + SQLite (50 tests)
+    integration.test.js              # API integration tests — real HTTP + SQLite (67 tests)
     server.test.js                   # Server request handler and startup paths (5 tests)
   helpers/
     coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs)
@@ -45,7 +45,7 @@ tests/
     seed.js                          # Standalone script to create & seed temp DB
 ```
 
-**Tổng cộng: 121 bài kiểm thử trong 11 tệp.**
+**Tổng cộng: 143 bài kiểm thử trong 11 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
@@ -53,7 +53,7 @@ tests/
 <a id="integration-tests-testsserverintegrationtestjs"></a>
 ### Kiểm thử tích hợp (`tests/server/integration.test.js`)
 
-Mỗi lần chạy tạo một cơ sở dữ liệu SQLite tạm thời, độc lập, nạp dữ liệu kiểm thử bằng tiến trình con (`helpers/seed.js`), rồi khởi động máy chủ trên cổng 3199. Bài kiểm thử gửi yêu cầu HTTP thực để xác minh toàn bộ vòng đời của yêu cầu. Hàm hỗ trợ kiểm thử tắt cơ chế giới hạn tốc độ bằng `RATE_LIMIT_ENABLED=false`. Thư mục tạm được dọn dẹp sau khi toàn bộ bài kiểm thử kết thúc.
+Mỗi lần chạy tạo một cơ sở dữ liệu SQLite tạm thời, độc lập, nạp dữ liệu kiểm thử bằng tiến trình con (`helpers/seed.js`), rồi khởi động máy chủ trên cổng 3199. Bài kiểm thử gửi yêu cầu HTTP thực và xác minh toàn bộ vòng đời của yêu cầu, bao gồm phân trang (`_page`/`_limit`/`_start`/`_end`), tìm kiếm (`q`), sắp xếp (`_sort`/`_order`) và các thao tác CRUD. Hàm hỗ trợ kiểm thử tắt cơ chế giới hạn tốc độ bằng `RATE_LIMIT_ENABLED=false`. Thư mục tạm được dọn dẹp sau khi toàn bộ bài kiểm thử kết thúc.
 
 <a id="unit-tests-testsconfig-testsdb-testsmiddleware-testsredis-testsserver"></a>
 ### Kiểm thử đơn vị (`tests/config/`, `tests/db/`, `tests/middleware/`, `tests/redis/`, `tests/server/`)
@@ -105,4 +105,4 @@ npm run test:coverage
 
 Tất cả tệp mã nguồn đạt độ bao phủ cao. Phần chính có độ bao phủ thấp là các nhánh CLI của `seed.js` (25% số hàm, 86.3% số câu lệnh): điểm vào `seedDatabase()` và trình xử lý `process.on('uncaughtException')` chạy trong tiến trình con nên không được V8 theo dõi.
 
-<!-- Bản dịch của phiên bản tiếng Anh 6a88336cb2bc. -->
+<!-- Bản dịch của phiên bản tiếng Anh e0992246df15. -->
