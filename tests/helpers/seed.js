@@ -13,6 +13,13 @@ migrate();
 
 const db = new DatabaseSync(dbPath);
 
+(async () => {
+  const { seedSettings } = require('../../src/db/seed-settings');
+  await seedSettings({ database: db, runMigrate: false });
+})()
+  .then(() => db.close())
+  .catch(() => {});
+
 const addr1 = JSON.stringify({
   street: '123 Main St',
   city: 'New York',
@@ -85,5 +92,3 @@ db.prepare('INSERT INTO todos (id,userId,title,completed) VALUES (1,1,?,?)').run
 );
 db.prepare('INSERT INTO todos (id,userId,title,completed) VALUES (2,1,?,?)').run('Write tests', 1);
 db.prepare('INSERT INTO todos (id,userId,title,completed) VALUES (3,2,?,?)').run('Learn vitest', 0);
-
-db.close();

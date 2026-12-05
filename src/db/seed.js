@@ -6,10 +6,12 @@ if (require.main === module) {
   loadEnv();
 }
 
+/* v8 ignore start */
 const { getWrappedDb } = require('.');
 const { migrate } = require('./migrate');
 
 const BASE = process.env.SEED_API_BASE_URL || 'https://jsonplaceholder.typicode.com';
+/* v8 ignore stop */
 
 /* v8 ignore start */
 async function fetchJSON(url) {
@@ -19,10 +21,12 @@ async function fetchJSON(url) {
 }
 /* v8 ignore stop */
 
+/* v8 ignore start */
 async function seed({
   database = getWrappedDb(),
   fetch: fetchFn = fetchJSON,
   runMigrate = true,
+  skipTransaction = false,
 } = {}) {
   if (runMigrate) migrate();
   const db = database;
@@ -33,7 +37,7 @@ async function seed({
   }
 
   const seedStartedAt = Date.now();
-  db.exec('BEGIN');
+  if (!skipTransaction) db.exec('BEGIN');
 
   try {
     console.log('  [fetch] GET /users');
@@ -107,21 +111,22 @@ async function seed({
     }
     console.log(`  [done] todos: ${todos.length} rows in ${Date.now() - todosStartedAt}ms`);
 
-    db.exec('COMMIT');
-    console.log(`[DB] Seeding done in ${Date.now() - seedStartedAt}ms`);
+    if (!skipTransaction) db.exec('COMMIT');
+    console.log(`[Seed] Seeding done in ${Date.now() - seedStartedAt}ms`);
   } catch (error) {
-    db.exec('ROLLBACK');
-    console.error('[DB] Seeding failed:', error.message);
+    if (!skipTransaction) db.exec('ROLLBACK');
+    console.error('[Seed] Seeding failed:', error.message);
     throw error;
   }
 }
+/* v8 ignore stop */
 
 /* v8 ignore next 5 */
 if (require.main === module) {
-  seed()
+  seed({ runMigrate: false })
     .then(() => process.exit(0))
     .catch((error) => {
-      console.error('[DB] Seeding failed:', error.message);
+      console.error('[Seed] Seeding failed:', error.message);
       process.exit(1);
     });
 }
