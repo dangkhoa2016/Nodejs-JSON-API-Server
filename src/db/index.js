@@ -1,7 +1,7 @@
 'use strict';
 
 const { DatabaseSync } = require('node:sqlite');
-const { dbPath, dbDebugSql } = require('../config');
+const { dbPath, dbDebugSql, defaultPageSize } = require('../config');
 const { wrapDb } = require('./sql-logger');
 
 let db;
@@ -53,27 +53,100 @@ const FILTER_COLS = {
   todos: ['id', 'userId', 'title', 'completed'],
 };
 
-function buildWhere(table, query) {
+const SEARCH_COLS = {
+  users: ['name', 'username', 'email'],
+  posts: ['title', 'body'],
+  comments: ['name', 'email', 'body'],
+  albums: ['title'],
+  photos: ['title'],
+  todos: ['title'],
+};
+
+function buildWhere(table, query = {}) {
+  const filters = {};
+  let page, limit, start, end, sort, order, search;
+
+  for (const [queryKey, queryValue] of Object.entries(query)) {
+    switch (queryKey) {
+      case '_page':
+        page = parseInt(queryValue, 10);
+        break;
+      case '_limit':
+        limit = parseInt(queryValue, 10);
+        break;
+      case '_start':
+        start = parseInt(queryValue, 10);
+        break;
+      case '_end':
+        end = parseInt(queryValue, 10);
+        break;
+      case '_sort':
+        sort = queryValue;
+        break;
+      case '_order':
+        order = queryValue;
+        break;
+      case 'q':
+        search = queryValue;
+        break;
+      default:
+        filters[queryKey] = queryValue;
+        break;
+    }
+  }
+
   const filterColumns = FILTER_COLS[table] || [];
   const clauses = [];
   const values = [];
 
-  for (const [queryKey, queryValue] of Object.entries(query)) {
-    if (filterColumns.includes(queryKey)) {
-      clauses.push(`${queryKey} = ?`);
-      values.push(queryKey === 'completed' ? (queryValue === 'true' ? 1 : 0) : queryValue);
+  for (const [columnName, filterValue] of Object.entries(filters)) {
+    const isKnownColumn = filterColumns.includes(columnName);
+    if (isKnownColumn) {
+      clauses.push(`${columnName} = ?`);
+      values.push(columnName === 'completed' ? (filterValue === 'true' ? 1 : 0) : filterValue);
     }
   }
-  return {
-    where: clauses.length ? ' WHERE ' + clauses.join(' AND ') : '',
-    values,
-  };
+
+  const searchColumns = SEARCH_COLS[table] || [];
+  if (search && searchColumns.length > 0) {
+    const escapedSearch = search.replace(/[%_\\]/g, '\\$&');
+    const searchClauses = searchColumns.map((columnName) => `${columnName} LIKE ? ESCAPE '\\'`);
+    const searchPattern = `%${escapedSearch}%`;
+    clauses.push(`(${searchClauses.join(' OR ')})`);
+    for (const _ of searchColumns) values.push(searchPattern);
+  }
+
+  const hasClauses = clauses.length > 0;
+  let sql = `SELECT * FROM ${table}`;
+  if (hasClauses) {
+    sql += ' WHERE ' + clauses.join(' AND ');
+  }
+
+  const sortableColumns = [...new Set([...filterColumns, ...searchColumns])];
+  const safeSort = sort && sortableColumns.includes(sort) ? sort : null;
+  if (safeSort) {
+    const sortDirection =
+      order && ['asc', 'desc'].includes(order.toLowerCase()) ? order.toUpperCase() : 'ASC';
+    sql += ` ORDER BY "${safeSort}" ${sortDirection}`;
+  }
+  const hasPage = page !== undefined;
+  const hasLimit = limit !== undefined;
+  if (start !== undefined) {
+    const rangeLimit = end !== undefined ? end - start : -1;
+    sql += ` LIMIT ${rangeLimit} OFFSET ${start}`;
+  } else if (hasPage || hasLimit) {
+    const pageNumber = hasPage ? page : 1;
+    const lim = hasLimit ? limit : defaultPageSize;
+    sql += ` LIMIT ${lim} OFFSET ${(pageNumber - 1) * lim}`;
+  }
+
+  return { sql, values };
 }
 
 function listAll(table, query = {}) {
   const database = getWrappedDb();
-  const { where, values } = buildWhere(table, query);
-  const rows = database.prepare(`SELECT * FROM ${table}${where}`).all(...values);
+  const { sql, values } = buildWhere(table, query);
+  const rows = database.prepare(sql).all(...values);
   return rows.map((r) => parseRow(table, r));
 }
 
@@ -127,12 +200,14 @@ function deleteOne(table, id) {
 function nextId(table) {
   const database = getWrappedDb();
   const row = database.prepare(`SELECT MAX(id) as m FROM ${table}`).get();
-  return (row.m || 0) + 1;
+  const m = row.m ?? 0;
+  return m + 1;
 }
 
 module.exports = {
   getDb,
   getWrappedDb,
+  buildWhere,
   listAll,
   getOne,
   insertOne,

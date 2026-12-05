@@ -32,6 +32,7 @@ const DEFAULT_MAX_BODY_SIZE = 1048576;
 const parsedMaxBodySize = parseInt(process.env.MAX_BODY_SIZE || String(DEFAULT_MAX_BODY_SIZE), 10);
 const MAX_BODY_SIZE =
   isNaN(parsedMaxBodySize) || parsedMaxBodySize < 1 ? DEFAULT_MAX_BODY_SIZE : parsedMaxBodySize;
+const DEFAULT_PAGE_SIZE = parseInt(process.env.DEFAULT_PAGE_SIZE || '10', 10);
 /* v8 ignore stop */
 
 module.exports = {
@@ -44,4 +45,5 @@ module.exports = {
   rateLimitWindowMs: RATE_LIMIT_WINDOW_MS,
   rateLimitWindowSec: RATE_LIMIT_WINDOW_SEC,
   maxBodySize: MAX_BODY_SIZE,
+  defaultPageSize: DEFAULT_PAGE_SIZE,
 };
