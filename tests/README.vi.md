@@ -25,7 +25,7 @@ npm run test:coverage    # Run with coverage report
 tests/
   config/
     config.test.js                   # Config defaults and env var branches (9 tests)
-    load-env.test.js                 # Load-env file loading chain and error paths (7 tests)
+    load-env.test.js                 # Chain-loading, override:false, production skip, fallback (7 tests)
   db/
     database.test.js                 # Database CRUD, pagination, search, sort, SQL injection (10 tests)
     migrate.test.js                  # Migration success and failure paths (2 tests)
@@ -36,18 +36,18 @@ tests/
   redis/
     redis.test.js                    # RESP protocol encoding/parsing, constructor options (25 tests)
   server/
-    coverage-printlog.test.js        # V8 coverage: printLog, startServer, 500 catch (3 tests)
+    coverage-printlog.test.js        # Printlog and server export V8 coverage (4 tests)
     graceful-shutdown.test.js        # SIGINT/SIGTERM handler coverage (1 test)
-    integration.test.js              # API integration tests — real HTTP + SQLite (67 tests)
-    server.test.js                   # Server request handler and startup paths (5 tests)
+    integration.test.js              # API integration tests — real HTTP + SQLite (77 tests)
+    server.test.js                   # Server request handler, admin auth, graceful shutdown (13 tests)
   helpers/
     coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs)
     index.js                         # startServer / stopServer / request utilities
     seed.js                          # Standalone script to create & seed temp DB
-    seed-settings-coverage.test.js   # Seed-settings.js V8 coverage (2 tests)
+    seed-settings-coverage.test.js   # Seed-settings.js V8 coverage (4 tests)
 ```
 
-**Tổng cộng: 147 bài kiểm thử trong 13 tệp.**
+**Tổng cộng: 168 bài kiểm thử trong 13 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
@@ -65,12 +65,13 @@ Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô
 | Mô-đun                         | Tệp kiểm thử                    | Phương pháp |
 |--------------------------------|------------------------------|----------|
 | `config/index.js`              | `tests/config/config.test.js` | Nhập lại mô-đun với các giá trị `process.env` khác nhau |
-| `db/index.js`                  | `tests/db/database.test.js`   | Dùng cơ sở dữ liệu `node:sqlite` thực với tệp tạm riêng cho mỗi bài kiểm thử |
+| `config/load-env.js`           | `tests/config/load-env.test.js` | Thư mục biến môi trường tạm, dotenv giả lập; kiểm tra chuỗi nạp, override:false, ENOENT và lỗi phân tích cú pháp |
+| `db/index.js`                  | `tests/db/database.test.js`   | Dùng cơ sở dữ liệu `node:sqlite` thực; kiểm tra phân trang, tìm kiếm, sắp xếp và SQL injection |
 | `middleware/rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; gọi `createRateLimiter()` với cấu hình khác nhau trong từng bài kiểm thử |
 | `redis/index.js`               | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
-| `server/index.js`              | `tests/server/server.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
-| `server/index.js` (tiến trình con) | `tests/server/graceful-shutdown.test.js` | Gửi SIGINT/SIGTERM qua tiến trình con (độ bao phủ V8) |
+| `server/index.js`              | `tests/server/server.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS; kiểm tra bộ nhớ đệm xác thực và tắt máy chủ an toàn (13 bài kiểm thử) |
 | `server/index.js` (ESM)        | `tests/server/coverage-printlog.test.js` | Dùng `import()` động để V8 theo dõi printLog, startServer và nhánh bắt lỗi 500 |
+| `server/index.js` (tiến trình con) | `tests/server/graceful-shutdown.test.js` | Gửi SIGINT/SIGTERM qua tiến trình con (độ bao phủ V8) |
 | `db/migrate.js`                | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
 | `db/seed.js`                   | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
 | `db/seed-settings.js`          | `tests/seed-settings-coverage.test.js` | Các nhánh dùng cơ sở dữ liệu thực và giả lập (độ bao phủ V8) |
@@ -102,11 +103,11 @@ npm run test:coverage
 
 | Chỉ số      | Độ bao phủ |
 |-------------|----------|
-| Câu lệnh    | ~98%    |
-| Nhánh       | ~98%    |
-| Hàm         | ~96%    |
-| Dòng        | ~98%    |
+| Câu lệnh    | 100%    |
+| Nhánh       | 100%    |
+| Hàm         | 100%    |
+| Dòng        | 100%    |
 
-Tất cả tệp mã nguồn đạt độ bao phủ cao. Phần chính có độ bao phủ thấp là các nhánh CLI của `seed.js` (25% số hàm, 86.3% số câu lệnh): điểm vào `seedDatabase()` và trình xử lý `process.on('uncaughtException')` chạy trong tiến trình con nên không được V8 theo dõi.
+Tất cả các tệp mã nguồn đạt độ bao phủ V8 100% ở mọi chỉ số.
 
-<!-- Bản dịch của phiên bản tiếng Anh 849f7c270961. -->
+<!-- Bản dịch của phiên bản tiếng Anh df74d66458be. -->
