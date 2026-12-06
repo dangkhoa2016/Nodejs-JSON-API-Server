@@ -2,7 +2,19 @@
 
 > 🌐 Ngôn ngữ: [English](README.md) | **Tiếng Việt**
 
-API REST tương thích JSONPlaceholder, xây dựng **chỉ bằng các mô-đun tích hợp của Node.js**, với ít phụ thuộc khi chạy. Dùng `node:sqlite` để lưu trữ và trình khách Redis tự triển khai giao thức RESP thô trên socket TCP.
+API REST tương thích JSONPlaceholder, chủ yếu sử dụng **các mô-đun tích hợp của Node.js**. Phụ thuộc duy nhất khi chạy là `argon2` để băm mật khẩu quản trị. Dùng `node:sqlite` để lưu trữ và trình khách Redis tự triển khai giao thức RESP thô trên socket TCP.
+
+<a id="technologies-used"></a>
+## Công nghệ sử dụng
+
+- **Node.js >= 22** — môi trường chạy với `node:sqlite`, `node:http`, `node:net` và các mô-đun tích hợp khác.
+- **node:sqlite** — bộ máy cơ sở dữ liệu SQLite (tích hợp)
+- **node:http** — máy chủ HTTP (tích hợp, không dùng Express/Fastify)
+- **node:net** — socket TCP thô cho trình khách Redis RESP tự triển khai (tích hợp)
+- **argon2** — băm mật khẩu an toàn để xác thực quản trị (phụ thuộc duy nhất khi chạy)
+- **Giao thức RESP** — trình khách Redis tự triển khai giao thức tuần tự hóa Redis trên TCP
+- **dotenv** — nạp tệp môi trường (chỉ là phụ thuộc phát triển, bị bỏ qua trong production)
+- **vitest** — công cụ chạy kiểm thử với đo độ bao phủ gốc của V8 (phụ thuộc phát triển)
 
 <a id="requirements"></a>
 ## Yêu cầu
@@ -60,6 +72,7 @@ Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong 
 | `SEED_API_BASE_URL`    | `https://jsonplaceholder.typicode.com` | URL cơ sở của API cung cấp dữ liệu mẫu |
 | `MAX_BODY_SIZE`        | `1048576`   | Kích thước tối đa của nội dung yêu cầu, tính bằng byte (tối thiểu 1) |
 | `DEFAULT_PAGE_SIZE`   | `10`        | Số kết quả mặc định mỗi trang khi phân trang bằng `_page` và `_limit` |
+| `ADMIN_KEY`           | _(không có)_ | Khóa chính để xác thực các yêu cầu API quản trị (token Bearer) |
 
 ---
 
@@ -162,12 +175,40 @@ GET /api/posts?_sort=id&_order=desc&_limit=2
 <a id="system-endpoints"></a>
 ### Điểm cuối hệ thống
 
-| Đường dẫn         | Mô tả                                |
-|-------------------|--------------------------------------|
-| `GET /`           | Thông tin API và các điểm cuối       |
-| `GET /api`        | Thông tin API (tương tự phía trên)   |
-| `GET /health`     | Trạng thái máy chủ (Redis, bảng, cấu hình giới hạn tốc độ) |
-| `GET /api/health` | Tương tự phía trên                   |
+| Đường dẫn                         | Mô tả                                 |
+|-----------------------------------|--------------------------------------|
+| `GET /`                           | Thông tin API và các endpoint có sẵn |
+| `GET /api`                        | Thông tin API (như trên)              |
+| `GET /health`                     | Trạng thái máy chủ (Redis, các bảng, cấu hình giới hạn tần suất) |
+| `GET /api/health`                 | Như trên                              |
+| `GET /api/admin/settings`         | Liệt kê toàn bộ thiết lập (cần xác thực) |
+| `PATCH /api/admin/settings/:key`  | Cập nhật giá trị thiết lập (cần xác thực) |
+| `POST /api/admin/reset-database`  | Xóa dữ liệu trong các bảng và nạp lại từ JSONPlaceholder (cần xác thực) |
+
+<a id="admin-api"></a>
+### API quản trị
+
+Các endpoint quản trị được bảo vệ bằng xác thực token Bearer, sử dụng biến môi trường `ADMIN_KEY`. Giá trị thiết lập được lưu trong bảng `settings` của cơ sở dữ liệu.
+
+```bash
+# List all settings
+curl http://localhost:3000/api/admin/settings \
+  -H "Authorization: Bearer my-secret-key"
+
+# Update a setting
+curl -X PATCH http://localhost:3000/api/admin/settings/NODE_ENV \
+  -H "Authorization: Bearer my-secret-key" \
+  -H "Content-Type: application/json" \
+  -d '{"value": "production"}'
+
+# Reset database (clears all data and re-fetches from JSONPlaceholder)
+curl -X POST http://localhost:3000/api/admin/reset-database \
+  -H "Authorization: Bearer my-secret-key"
+```
+
+`ADMIN_KEY` được băm bằng **argon2** trước khi lưu. Khi cập nhật mật khẩu qua `PATCH /api/admin/settings/ADMIN_KEY`, giá trị mới được tự động băm. Mật khẩu không bao giờ được lưu dưới dạng văn bản thuần.
+
+Kết quả xác minh Argon2 được **lưu đệm trong bộ nhớ trong 5 giây** cho mỗi token để tránh băm lặp lại khi có các yêu cầu quản trị liên tiếp. Khi có lỗi, kết quả cũng được lưu đệm là không hợp lệ, nhằm ngăn rò rỉ qua thời gian phản hồi hoặc thông báo lỗi.
 
 ---
 
@@ -249,10 +290,10 @@ json-api-server/
 │       └── index.js              # HTTP server, routing, middleware, handlers
 ├── tests/
 │   ├── config/
-│   │   ├── config.test.js           # Config defaults and env var branches (8)
+│   │   ├── config.test.js           # Config defaults and env var branches (9)
 │   │   └── load-env.test.js         # Load-env file loading chain and error paths (7)
 │   ├── db/
-│   │   ├── database.test.js         # Database CRUD, pagination, search, sort, SQL injection (9)
+│   │   ├── database.test.js         # Database CRUD, pagination, search, sort, SQL injection (10)
 │   │   ├── migrate.test.js          # Migration success and failure paths (2)
 │   │   ├── seed.test.js             # Seed with real DB + mocked deps, JSONPlaceholder fetch (5)
 │   │   └── sql-logger.test.js       # SQL query logger wrapping (5)
@@ -261,16 +302,16 @@ json-api-server/
 │   ├── redis/
 │   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options (25)
 │   ├── server/
-│   │   ├── coverage-printlog.test.js # V8 coverage: printLog, startServer, 500 catch (3)
-│   │   ├── graceful-shutdown.test.js # Graceful shutdown via SIGINT/SIGTERM (1)
-│   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (63)
-│   │   └── server.test.js           # Server request handler and startup paths (5)
+│   │   ├── coverage-printlog.test.js # Printlog and server export V8 coverage (4)
+│   │   ├── graceful-shutdown.test.js # SIGINT/SIGTERM handler coverage (1)
+│   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (77)
+│   │   └── server.test.js           # Server request handler, admin auth, graceful shutdown (13)
 │   ├── README.md                    # Testing documentation
 │   └── helpers/
 │       ├── coverage.js              # Test-coverage utilities (save/restore/setEnv/clearCjs)
 │       ├── index.js                 # startServer / stopServer / request utilities
 │       └── seed.js                  # Standalone script to create & seed temp DB
-│   └── seed-settings-coverage.test.js  # Seed-settings.js V8 coverage (2)
+│   └── seed-settings-coverage.test.js  # Seed-settings.js V8 coverage (4)
 ├── manual/
 │   ├── curl.sh                  # Quick curl commands
 │   └── inspect-queries.sql      # SQL queries for database inspection
@@ -352,12 +393,12 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **147 bài kiểm thử trong 13 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **168 bài kiểm thử trong 13 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
 npm run test:watch    # Watch mode
-npm run test:coverage # With coverage report (~98% statements, ~98% branches)
+npm run test:coverage # With coverage report (100% statements, 100% branches)
 ```
 
 Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
@@ -366,7 +407,7 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 <a id="implementation-notes"></a>
 ## Ghi chú triển khai
 
-- **Ít phụ thuộc khi chạy** — chỉ dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là phụ thuộc phát triển.
+- **Ít phụ thuộc khi chạy** — chỉ dùng `argon2` để băm mật khẩu quản trị; những phần còn lại dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là phụ thuộc phát triển.
 - **Giao thức RESP thuần** — trình khách Redis trong `src/redis/index.js` triển khai giao thức tuần tự hóa Redis trên socket TCP thô mà không dùng thư viện bên thứ ba. Hỗ trợ xác thực mật khẩu bằng `AUTH` và chuỗi kết nối `REDIS_URL`.
 - **Cấu hình tập trung** — tất cả biến môi trường được đọc trong `src/config/index.js` và xuất dưới dạng camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
 - **Nạp cấu hình giới hạn tần suất khi cần** — `src/middleware/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
@@ -374,6 +415,7 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 - **Ghi nhật ký truy vấn SQL** — `src/db/sql-logger.js` xuất các bộ bọc Proxy `wrapDb` và `wrapStmt` để ghi lại các lệnh gọi `exec`, `prepare`, `run`, `get` và `all` vào stderr. `src/db/index.js` sử dụng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
 - **Hỗ trợ nhiều môi trường** — `src/config/index.js` gọi `src/config/load-env.js` ở cấp mô-đun để nạp lần lượt các tệp dotenv theo thứ tự ưu tiên với `override: false`. Các giá trị có sẵn trong `process.env` và tệp đứng trước được ưu tiên hơn tệp sau. Các thành phần (máy chủ, migrate và seed) chỉ cần gọi `src/config/index.js` để nhận đúng giá trị. Trong môi trường production, dotenv bị bỏ qua hoàn toàn; biến môi trường phải do môi trường triển khai cung cấp.
 - **Ngăn chèn mã SQL** — `src/db/index.js` xác thực `_sort` theo danh sách cột được cho phép và đặt định danh trong `""`; các ký tự đại diện LIKE (`%`, `_`) được thoát để ngăn chèn mã qua tham số `q`
+- **Bộ nhớ đệm xác thực Argon2** — `src/server/index.js` lưu đệm kết quả xác minh `ADMIN_KEY` trong `Map` với TTL 5 giây, tránh băm bằng argon2 nhiều lần khi các yêu cầu quản trị đến dồn dập
 - **CORS** bật trên mọi route.
 - **Tắt có kiểm soát**: xử lý `SIGINT` và `SIGTERM` để đóng máy chủ và kết nối Redis an toàn.
 
@@ -382,4 +424,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh 7a4a61542773. -->
+<!-- Bản dịch của phiên bản tiếng Anh 2c629cc07ee5. -->
