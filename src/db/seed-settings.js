@@ -2,6 +2,7 @@
 
 const { getWrappedDb } = require('./index');
 const { migrate } = require('./migrate');
+const argon2 = require('argon2');
 const { SETTING_DEFS } = require('../config/setting-defs');
 
 async function seedSettings({ database = getWrappedDb(), runMigrate = true } = {}) {
@@ -24,7 +25,9 @@ async function seedSettings({ database = getWrappedDb(), runMigrate = true } = {
   for (const settingDefinition of SETTING_DEFS) {
     const settingValue = process.env[settingDefinition.key];
     if (settingValue !== undefined) {
-      upsert.run(settingDefinition.key, settingValue, settingDefinition.description, now);
+      const stored =
+        settingDefinition.key === 'ADMIN_KEY' ? await argon2.hash(settingValue) : settingValue;
+      upsert.run(settingDefinition.key, stored, settingDefinition.description, now);
       count++;
     } else {
       upsert.run(settingDefinition.key, '', settingDefinition.description, now);
