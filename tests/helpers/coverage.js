@@ -1,3 +1,15 @@
+import { createRequire } from 'module';
+
+export function createClearCjs(importMetaUrl) {
+  const _require = createRequire(importMetaUrl);
+  return (...keys) => {
+    for (const key of keys) {
+      const resolved = _require.resolve(key);
+      if (_require.cache[resolved]) delete _require.cache[resolved];
+    }
+  };
+}
+
 export function save(...keys) {
   const saved = {};
   for (const k of keys) saved[k] = process.env[k];
@@ -25,6 +37,9 @@ export function configMockFactory() {
     'rateLimitMax',
     'rateLimitWindowMs',
     'rateLimitWindowSec',
+    'adminKey',
+    'maxBodySize',
+    'defaultPageSize',
   ];
   const cfg = {
     getPort: () => parseInt(process.env.PORT || '3000', 10),
@@ -46,6 +61,12 @@ export function configMockFactory() {
     getRateLimitWindowMs: () => parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10),
     getRateLimitWindowSec: () =>
       Math.ceil(parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10) / 1000),
+    getAdminKey: () => process.env.ADMIN_KEY || '',
+    getMaxBodySize: () => {
+      const raw = parseInt(process.env.MAX_BODY_SIZE || '1048576', 10);
+      return isNaN(raw) || raw < 1 ? 1048576 : raw;
+    },
+    getDefaultPageSize: () => parseInt(process.env.DEFAULT_PAGE_SIZE || '10', 10),
   };
   const getMethod = (prop) => cfg['get' + prop[0].toUpperCase() + prop.slice(1)];
   return new Proxy(cfg, {
