@@ -37,6 +37,7 @@ tests/
     redis.test.js                    # RESP protocol encoding/parsing, constructor options (25 tests)
   server/
     coverage-printlog.test.js        # V8 coverage: printLog, startServer, 500 catch (3 tests)
+    graceful-shutdown.test.js        # SIGINT/SIGTERM handler coverage (1 test)
     integration.test.js              # API integration tests — real HTTP + SQLite (67 tests)
     server.test.js                   # Server request handler and startup paths (5 tests)
   helpers/
@@ -46,7 +47,7 @@ tests/
     seed-settings-coverage.test.js   # Seed-settings.js V8 coverage (2 tests)
 ```
 
-**Tổng cộng: 145 bài kiểm thử trong 12 tệp.**
+**Tổng cộng: 146 bài kiểm thử trong 13 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
@@ -68,6 +69,7 @@ Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô
 | `middleware/rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; gọi `createRateLimiter()` với cấu hình khác nhau trong từng bài kiểm thử |
 | `redis/index.js`               | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
 | `server/index.js`              | `tests/server/server.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS |
+| `server/index.js` (tiến trình con) | `tests/server/graceful-shutdown.test.js` | Gửi SIGINT/SIGTERM qua tiến trình con (độ bao phủ V8) |
 | `server/index.js` (ESM)        | `tests/server/coverage-printlog.test.js` | Dùng `import()` động để V8 theo dõi printLog, startServer và nhánh bắt lỗi 500 |
 | `db/migrate.js`                | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
 | `db/seed.js`                   | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
@@ -107,4 +109,4 @@ npm run test:coverage
 
 Tất cả tệp mã nguồn đạt độ bao phủ cao. Phần chính có độ bao phủ thấp là các nhánh CLI của `seed.js` (25% số hàm, 86.3% số câu lệnh): điểm vào `seedDatabase()` và trình xử lý `process.on('uncaughtException')` chạy trong tiến trình con nên không được V8 theo dõi.
 
-<!-- Bản dịch của phiên bản tiếng Anh 4a4b802fb879. -->
+<!-- Bản dịch của phiên bản tiếng Anh bf28682962fa. -->
