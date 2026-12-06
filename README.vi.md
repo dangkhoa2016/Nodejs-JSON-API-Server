@@ -262,6 +262,7 @@ json-api-server/
 │   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options (25)
 │   ├── server/
 │   │   ├── coverage-printlog.test.js # V8 coverage: printLog, startServer, 500 catch (3)
+│   │   ├── graceful-shutdown.test.js # Graceful shutdown via SIGINT/SIGTERM (1)
 │   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (63)
 │   │   └── server.test.js           # Server request handler and startup paths (5)
 │   ├── README.md                    # Testing documentation
@@ -351,7 +352,7 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **145 bài kiểm thử trong 12 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **146 bài kiểm thử trong 13 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
@@ -381,4 +382,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh a8b0d5161eeb. -->
+<!-- Bản dịch của phiên bản tiếng Anh f045f24c5583. -->
