@@ -41,7 +41,7 @@ tests/
     integration.test.js              # API integration tests — real HTTP + SQLite (77 tests)
     server.test.js                   # Server request handler, admin auth, graceful shutdown (13 tests)
   helpers/
-    coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs)
+    coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs/configMockFactory)
     index.js                         # startServer / stopServer / request utilities
     seed.js                          # Standalone script to create & seed temp DB
     seed-settings-coverage.test.js   # Seed-settings.js V8 coverage (4 tests)
@@ -110,4 +110,4 @@ npm run test:coverage
 
 Tất cả các tệp mã nguồn đạt độ bao phủ V8 100% ở mọi chỉ số.
 
-<!-- Bản dịch của phiên bản tiếng Anh a5ba9c6ec47b. -->
+<!-- Bản dịch của phiên bản tiếng Anh 2446b86e6f64. -->
