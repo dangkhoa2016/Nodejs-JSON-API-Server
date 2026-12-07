@@ -228,11 +228,19 @@ X-RateLimit-Store:     redis   ← "redis" or "memory"
 
 Khi vượt giới hạn tốc độ, máy chủ trả về `429 Too Many Requests`:
 
+```
+X-RateLimit-Limit:     100
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset:     0
+X-RateLimit-Store:     redis
+Retry-After:           300
+```
+
 ```json
 {
   "error": "Too Many Requests",
   "message": "Rate limit exceeded. Max 100 requests per 60s window.",
-  "retryAfter": 45
+  "retryAfter": 300
 }
 ```
 
@@ -283,7 +291,7 @@ json-api-server/
 │   │   ├── seed-settings.js      # Seeds 14 env vars (NODE_ENV, PORT, ADMIN_KEY, etc.) into settings table
 │   │   └── sql-logger.js         # Shared Proxy wrappers — logs exec/prepare/run/get/all to stderr
 │   ├── middleware/
-│   │   └── rate-limiter.js       # Rate limiter (Redis or in-memory fallback)
+│   │   └── rate-limiter.js       # Rate limiter (Redis/in-memory, circuit breaker, escalating blocks)
 │   ├── redis/
 │   │   └── index.js              # Pure-Node Redis client via RESP protocol over TCP
 │   └── server/
@@ -298,7 +306,7 @@ json-api-server/
 │   │   ├── seed.test.js             # Seed with real DB + mocked deps, JSONPlaceholder fetch (5)
 │   │   └── sql-logger.test.js       # SQL query logger wrapping (5)
 │   ├── middleware/
-│   │   └── rate-limiter.test.js     # In-memory and Redis rate limiter paths (6)
+│   │   └── rate-limiter.test.js     # In-memory, Redis, circuit breaker, proxy IPs (54)
 │   ├── redis/
 │   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options (25)
 │   ├── server/
@@ -338,7 +346,7 @@ bin/start.js → src/config/load-env.js (loads .env per NODE_ENV, skipped in pro
       ├── src/config/index.js     (centralized config, auto-loads dotenv)
       ├── src/db/index.js         (SQLite CRUD)
       ├── src/redis/index.js      (pure RESP + AUTH + URL)
-      └── src/middleware/rate-limiter.js (Redis || in-memory, config loaded lazily per call)
+      └── src/middleware/rate-limiter.js (Redis || in-memory, circuit breaker, escalating blocks)
 
 # Standalone scripts: npm run db:migrate / npm run db:seed / npm run db:setup (config loads dotenv automatically)
 ```
@@ -393,12 +401,12 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **168 bài kiểm thử trong 13 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **218 bài kiểm thử trong 13 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
 npm run test:watch    # Watch mode
-npm run test:coverage # With coverage report (100% statements, 100% branches)
+npm run test:coverage # With coverage report (100% across all metrics)
 ```
 
 Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
@@ -410,7 +418,7 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 - **Ít phụ thuộc khi chạy** — chỉ dùng `argon2` để băm mật khẩu quản trị; những phần còn lại dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là phụ thuộc phát triển.
 - **Giao thức RESP thuần** — trình khách Redis trong `src/redis/index.js` triển khai giao thức tuần tự hóa Redis trên socket TCP thô mà không dùng thư viện bên thứ ba. Hỗ trợ xác thực mật khẩu bằng `AUTH` và chuỗi kết nối `REDIS_URL`.
 - **Cấu hình tập trung** — tất cả biến môi trường được đọc trong `src/config/index.js` và xuất dưới dạng camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
-- **Nạp cấu hình giới hạn tần suất khi cần** — `src/middleware/rate-limiter.js` đọc cấu hình trong `createRateLimiter()` thay vì ở cấp mô-đun, cho phép mỗi lần gọi dùng cấu hình khác nhau và đơn giản hóa kiểm thử đơn vị.
+- **Bộ giới hạn tần suất** — \`src/middleware/rate-limiter.js\` có cơ chế ngắt mạch khi Redis gặp lỗi, nhận diện IP qua proxy tin cậy theo CIDR, tăng dần thời gian chặn (5 phút → 20 phút → 1 giờ), dùng tập lệnh Redis Lua nguyên tử và cơ chế dự phòng trong bộ nhớ loại bỏ theo LRU. \`createRateLimiter()\` nhận trực tiếp các tùy chọn thay vì đọc cấu hình khi cần.
 - **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
 - **Ghi nhật ký truy vấn SQL** — `src/db/sql-logger.js` xuất các bộ bọc Proxy `wrapDb` và `wrapStmt` để ghi lại các lệnh gọi `exec`, `prepare`, `run`, `get` và `all` vào stderr. `src/db/index.js` sử dụng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
 - **Hỗ trợ nhiều môi trường** — `src/config/index.js` gọi `src/config/load-env.js` ở cấp mô-đun để nạp lần lượt các tệp dotenv theo thứ tự ưu tiên với `override: false`. Các giá trị có sẵn trong `process.env` và tệp đứng trước được ưu tiên hơn tệp sau. Các thành phần (máy chủ, migrate và seed) chỉ cần gọi `src/config/index.js` để nhận đúng giá trị. Trong môi trường production, dotenv bị bỏ qua hoàn toàn; biến môi trường phải do môi trường triển khai cung cấp.
@@ -424,4 +432,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh 2c629cc07ee5. -->
+<!-- Bản dịch của phiên bản tiếng Anh 12eddafa75c9. -->
