@@ -417,7 +417,7 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 - **Ít phụ thuộc khi chạy** — chỉ dùng `argon2` để băm mật khẩu quản trị; những phần còn lại dùng các mô-đun tích hợp của Node.js (`http`, `url`, `fs`, `path`, `net`, `node:sqlite`). `dotenv` là phụ thuộc phát triển.
 - **Giao thức RESP thuần** — trình khách Redis trong `src/redis/index.js` triển khai giao thức tuần tự hóa Redis trên socket TCP thô mà không dùng thư viện bên thứ ba. Hỗ trợ xác thực mật khẩu bằng `AUTH` và chuỗi kết nối `REDIS_URL`.
-- **Cấu hình tập trung** — tất cả biến môi trường được đọc trong `src/config/index.js` và xuất dưới dạng camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, v.v.) để dùng trong toàn bộ mã nguồn.
+- **Cấu hình tập trung** — tất cả biến môi trường được đọc trong `src/config/index.js` và xuất dưới dạng camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, `sensitiveKeys`, v.v.) để dùng trong toàn bộ mã nguồn.
 - **Bộ giới hạn tần suất** — \`src/middleware/rate-limiter.js\` có cơ chế ngắt mạch khi Redis gặp lỗi, nhận diện IP qua proxy tin cậy theo CIDR, tăng dần thời gian chặn (5 phút → 20 phút → 1 giờ), dùng tập lệnh Redis Lua nguyên tử và cơ chế dự phòng trong bộ nhớ loại bỏ theo LRU. \`createRateLimiter()\` nhận trực tiếp các tùy chọn thay vì đọc cấu hình khi cần.
 - **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
 - **Ghi nhật ký truy vấn SQL** — `src/db/sql-logger.js` xuất các bộ bọc Proxy `wrapDb` và `wrapStmt` để ghi lại các lệnh gọi `exec`, `prepare`, `run`, `get` và `all` vào stderr. `src/db/index.js` sử dụng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
@@ -432,4 +432,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh 12eddafa75c9. -->
+<!-- Bản dịch của phiên bản tiếng Anh a29baf6ca369. -->
