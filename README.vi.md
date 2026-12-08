@@ -102,6 +102,8 @@ Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong 
 | `PATCH`  | `/api/:table/:id`           | Cập nhật một phần            |
 | `DELETE` | `/api/:table/:id`           | Xóa tài nguyên               |
 
+> **Xóa theo quan hệ**: Xóa một `user` sẽ xóa `posts`, `albums` và `todos` của người đó. Xóa một `post` sẽ xóa `comments` liên quan. Xóa một `album` sẽ xóa `photos` trong album đó.
+
 <a id="query-string-filtering--pagination"></a>
 ### Lọc và phân trang bằng tham số truy vấn
 
@@ -434,4 +436,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh 122ec390dd5b. -->
+<!-- Bản dịch của phiên bản tiếng Anh fdb0096ff1f6. -->
