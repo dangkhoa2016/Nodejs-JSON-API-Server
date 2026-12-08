@@ -203,7 +203,9 @@ curl -X PATCH http://localhost:3000/api/admin/settings/NODE_ENV \
 
 # Reset database (clears all data and re-fetches from JSONPlaceholder)
 curl -X POST http://localhost:3000/api/admin/reset-database \
-  -H "Authorization: Bearer my-secret-key"
+  -H "Authorization: Bearer my-secret-key" \
+  -H "Content-Type: application/json" \
+  -d '{"confirm": true}'
 ```
 
 `ADMIN_KEY` được băm bằng **argon2** trước khi lưu. Khi cập nhật mật khẩu qua `PATCH /api/admin/settings/ADMIN_KEY`, giá trị mới được tự động băm. Mật khẩu không bao giờ được lưu dưới dạng văn bản thuần.
@@ -432,4 +434,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh a29baf6ca369. -->
+<!-- Bản dịch của phiên bản tiếng Anh 122ec390dd5b. -->
