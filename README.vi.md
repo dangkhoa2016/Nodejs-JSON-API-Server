@@ -298,30 +298,37 @@ json-api-server/
 │   │   └── rate-limiter.js       # Rate limiter (Redis/in-memory, circuit breaker, escalating blocks)
 │   ├── redis/
 │   │   └── index.js              # Pure-Node Redis client via RESP protocol over TCP
+│   ├── public/
+│   │   ├── favicon.ico           # Favicon (ICO format)
+│   │   ├── favicon.png           # Favicon (PNG format)
+│   │   └── license.md            # Flaticon license file
 │   └── server/
-│       └── index.js              # HTTP server, routing, middleware, handlers
+│       ├── index.js              # HTTP server, graceful shutdown, startup orchestration
+│       └── route.js              # Route parser, request handlers, admin auth, favicon
 ├── tests/
 │   ├── config/
 │   │   ├── config.test.js           # Config defaults and env var branches (9)
 │   │   └── load-env.test.js         # Load-env file loading chain and error paths (7)
 │   ├── db/
-│   │   ├── database.test.js         # Database CRUD, pagination, search, sort, SQL injection (10)
+│   │   ├── database.test.js         # Database CRUD, pagination, search, sort, SQL injection, cascade delete (11)
 │   │   ├── migrate.test.js          # Migration success and failure paths (2)
 │   │   ├── seed.test.js             # Seed with real DB + mocked deps, JSONPlaceholder fetch (5)
 │   │   └── sql-logger.test.js       # SQL query logger wrapping (5)
 │   ├── middleware/
 │   │   └── rate-limiter.test.js     # In-memory, Redis, circuit breaker, proxy IPs (54)
 │   ├── redis/
-│   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options (25)
+│   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options, eval method (27)
 │   ├── server/
 │   │   ├── coverage-printlog.test.js # Printlog and server export V8 coverage (4)
 │   │   ├── graceful-shutdown.test.js # SIGINT/SIGTERM handler coverage (1)
+│   │   ├── index.test.js            # Server request handler, admin auth, graceful shutdown (13)
 │   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (77)
-│   │   └── server.test.js           # Server request handler, admin auth, graceful shutdown (13)
+│   │   └── route.test.js            # Route parsing, favicon, health, admin auth cache (14)
 │   ├── README.md                    # Testing documentation
 │   └── helpers/
-│       ├── coverage.js              # Test-coverage utilities (save/restore/setEnv/clearCjs)
+│       ├── coverage.js              # Test-coverage utilities (save/restore/setEnv/clearCjs/configMockFactory)
 │       ├── index.js                 # startServer / stopServer / request utilities
+│       ├── mock-factory.js          # Mock factory helpers (mkDb/mkReq/mkRes/mkRedis/mkSettingsTable)
 │       └── seed.js                  # Standalone script to create & seed temp DB
 │   └── seed-settings-coverage.test.js  # Seed-settings.js V8 coverage (4)
 ├── manual/
@@ -405,7 +412,7 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **218 bài kiểm thử trong 13 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **233 bài kiểm thử trong 14 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
@@ -427,7 +434,7 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 - **Ghi nhật ký truy vấn SQL** — `src/db/sql-logger.js` xuất các bộ bọc Proxy `wrapDb` và `wrapStmt` để ghi lại các lệnh gọi `exec`, `prepare`, `run`, `get` và `all` vào stderr. `src/db/index.js` sử dụng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
 - **Hỗ trợ nhiều môi trường** — `src/config/index.js` gọi `src/config/load-env.js` ở cấp mô-đun để nạp lần lượt các tệp dotenv theo thứ tự ưu tiên với `override: false`. Các giá trị có sẵn trong `process.env` và tệp đứng trước được ưu tiên hơn tệp sau. Các thành phần (máy chủ, migrate và seed) chỉ cần gọi `src/config/index.js` để nhận đúng giá trị. Trong môi trường production, dotenv bị bỏ qua hoàn toàn; biến môi trường phải do môi trường triển khai cung cấp.
 - **Ngăn chèn mã SQL** — `src/db/index.js` xác thực `_sort` theo danh sách cột được cho phép và đặt định danh trong `""`; các ký tự đại diện LIKE (`%`, `_`) được thoát để ngăn chèn mã qua tham số `q`
-- **Bộ nhớ đệm xác thực Argon2** — `src/server/index.js` lưu đệm kết quả xác minh `ADMIN_KEY` trong `Map` với TTL 5 giây, tránh băm bằng argon2 nhiều lần khi các yêu cầu quản trị đến dồn dập
+- **Bộ nhớ đệm xác thực Argon2** — `src/server/route.js` lưu đệm kết quả xác minh `ADMIN_KEY` trong `Map` với TTL 5 giây và giới hạn 1.000 mục, tránh băm bằng argon2 nhiều lần khi các yêu cầu quản trị đến dồn dập
 - **CORS** bật trên mọi route.
 - **Tắt có kiểm soát**: xử lý `SIGINT` và `SIGTERM` để đóng máy chủ và kết nối Redis an toàn.
 
@@ -436,4 +443,10 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 
 [MIT](LICENSE) — Copyright (c) 2026 Dang Khoa &lt;i.am@dangkhoa.dev&gt;
 
-<!-- Bản dịch của phiên bản tiếng Anh fdb0096ff1f6. -->
+<a id="credits"></a>
+## Ghi công
+
+Dự án này sử dụng hình ảnh từ Flaticon:
+* [Bộ nhãn dán về tính bền vững](https://www.flaticon.com/free-stickers/sustainability) do [Manuel Viveros - Flaticon](https://www.flaticon.com/authors/manuel-viveros?type=sticker) tạo
+
+<!-- Bản dịch của phiên bản tiếng Anh 5e4a813a6674. -->
