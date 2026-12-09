@@ -962,4 +962,98 @@ describe('server.js', () => {
     restore(s);
   });
 
+  it('caches argon2 errors so repeated failures skip verify', async () => {
+    const s = save('START_SERVER', 'PORT', 'REDIS_URL', 'DB_PATH', 'ADMIN_KEY');
+    setEnv({
+      START_SERVER: 'false',
+      PORT: '0',
+      REDIS_URL: '',
+      DB_PATH: path.join(tmpDir, 'srv-cache-err.db'),
+      ADMIN_KEY: 'secret',
+    });
+
+    const argon2 = _require('argon2');
+    const verifySpy = vi.spyOn(argon2, 'verify').mockImplementation((hash, pwd) => {
+      if (pwd === 'throw') throw new Error('argon2 crash');
+      return Promise.resolve(pwd === 'secret');
+    });
+
+    const settingsTable = [
+      {
+        key: 'ADMIN_KEY',
+        value: '$argon2id$v=19$m=65536,t=3,p=4$mockedhash',
+        description: 'Admin key',
+        updated_at: '2025-01-01',
+      },
+    ];
+
+    const mockDb = mkDb({
+      getWrappedDb: () => ({
+        prepare: (sql) => {
+          if (sql.includes('SELECT value FROM settings')) return { get: () => settingsTable[0] };
+          return { all: () => settingsTable, get: () => null, run: () => {} };
+        },
+        exec: () => {},
+      }),
+      listAll: () => settingsTable,
+      TABLES: ['users', 'posts', 'comments', 'albums', 'photos', 'todos', 'settings'],
+    });
+
+    const resolvedDb = _require.resolve('../../src/db/index.js');
+    const resolvedRedis = _require.resolve('../../src/redis/index.js');
+    const { mockRedisClass } = mkRedis();
+
+    const origDbCache = _require.cache[resolvedDb];
+    const origRedisCache = _require.cache[resolvedRedis];
+    _require.cache[resolvedDb] = {
+      exports: mockDb,
+      id: resolvedDb,
+      filename: resolvedDb,
+      loaded: true,
+    };
+    _require.cache[resolvedRedis] = {
+      exports: mockRedisClass,
+      id: resolvedRedis,
+      filename: resolvedRedis,
+      loaded: true,
+    };
+
+    try {
+      clearCjs(
+        '../../src/server/index.js',
+        '../../src/server/route.js',
+        '../../src/middleware/rate-limiter.js',
+      );
+      vi.resetModules();
+      const { requestHandler } = await import('../../src/server/index.js');
+
+      const res1 = mkRes();
+      await requestHandler(
+        mkReq('/api/admin/settings', 'GET', { authorization: 'Bearer throw' }),
+        res1,
+      );
+      expect(res1.writeHead).toHaveBeenCalledWith(401, expect.anything());
+      expect(verifySpy).toHaveBeenCalledTimes(1);
+
+      const res2 = mkRes();
+      await requestHandler(
+        mkReq('/api/admin/settings', 'GET', { authorization: 'Bearer throw' }),
+        res2,
+      );
+      expect(res2.writeHead).toHaveBeenCalledWith(401, expect.anything());
+      expect(verifySpy).toHaveBeenCalledTimes(1);
+    } finally {
+      verifySpy.mockRestore();
+      if (origDbCache) _require.cache[resolvedDb] = origDbCache;
+      else delete _require.cache[resolvedDb];
+      if (origRedisCache) _require.cache[resolvedRedis] = origRedisCache;
+      else delete _require.cache[resolvedRedis];
+      clearCjs(
+        '../../src/server/index.js',
+        '../../src/server/route.js',
+        '../../src/middleware/rate-limiter.js',
+      );
+    }
+    restore(s);
+  });
 });
