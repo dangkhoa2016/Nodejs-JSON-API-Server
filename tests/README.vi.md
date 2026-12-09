@@ -39,7 +39,8 @@ tests/
     coverage-printlog.test.js        # Printlog and server export V8 coverage (4 tests)
     graceful-shutdown.test.js        # SIGINT/SIGTERM handler coverage (1 test)
     integration.test.js              # API integration tests — real HTTP + SQLite (77 tests)
-    server.test.js                   # Server request handler, admin auth, graceful shutdown (13 tests)
+    index.test.js                    # Server request handler, admin auth, graceful shutdown (13 tests)
+    route.test.js                    # Route parsing, favicon, health, admin auth cache (14 tests)
   helpers/
     coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs/configMockFactory)
     mock-factory.js                  # Mock factory helpers (mkDb/mkReq/mkRes/mkRedis/mkSettingsTable)
@@ -48,7 +49,7 @@ tests/
     seed-settings-coverage.test.js   # Seed-settings.js V8 coverage (4 tests)
 ```
 
-**Tổng cộng: 219 bài kiểm thử trong 13 tệp.**
+**Tổng cộng: 233 bài kiểm thử trong 14 tệp.**
 
 <a id="test-design"></a>
 ## Thiết kế kiểm thử
@@ -70,7 +71,8 @@ Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô
 | `db/index.js`                  | `tests/db/database.test.js`   | Dùng cơ sở dữ liệu `node:sqlite` thực; kiểm tra phân trang, tìm kiếm, sắp xếp và SQL injection |
 | `middleware/rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; giả lập Redis và kho trong bộ nhớ; kiểm tra circuit breaker, IP qua proxy và thời gian chặn tăng dần |
 | `redis/index.js`               | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
-| `server/index.js`              | `tests/server/server.test.js` | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS; kiểm tra bộ nhớ đệm xác thực và tắt máy chủ an toàn (13 bài kiểm thử) |
+| `server/index.js`              | `tests/server/index.test.js`  | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS; kiểm tra bộ nhớ đệm xác thực và tắt máy chủ an toàn (13 bài kiểm thử) |
+| `server/route.js`              | `tests/server/route.test.js`  | Phân tích tuyến, favicon, thân yêu cầu null, endpoint kiểm tra trạng thái, xác thực quản trị, loại bỏ mục khỏi bộ nhớ đệm xác thực, reset-database và tuyến không xác định |
 | `server/index.js` (ESM)        | `tests/server/coverage-printlog.test.js` | Dùng `import()` động để V8 theo dõi printLog, startServer và nhánh bắt lỗi 500 |
 | `server/index.js` (tiến trình con) | `tests/server/graceful-shutdown.test.js` | Gửi SIGINT/SIGTERM qua tiến trình con (độ bao phủ V8) |
 | `db/migrate.js`                | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
@@ -111,4 +113,4 @@ npm run test:coverage
 
 Tất cả các tệp mã nguồn đạt độ bao phủ V8 100% ở mọi chỉ số.
 
-<!-- Bản dịch của phiên bản tiếng Anh d2434b3d96c5. -->
+<!-- Bản dịch của phiên bản tiếng Anh c33ca70d2423. -->

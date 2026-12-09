@@ -96,6 +96,7 @@ describe('seed-settings.js', () => {
         '../src/db/migrate.js',
         '../src/config/index.js',
         '../src/server/index.js',
+        '../src/server/route.js',
       );
       const { seedSettings } = _require('../src/db/seed-settings.js');
       await seedSettings();
