@@ -115,6 +115,21 @@ describe('server.js ESM coverage', () => {
     await mod.requestHandler(mkReq('/api/posts/1', 'PATCH', 'x'.repeat(200)), res3);
     expect(res3.writeHead).toHaveBeenCalledWith(413, expect.anything());
 
+    const streaming = mkReq('/api/posts', 'POST');
+    streaming.on = (event, callback) => {
+      if (event === 'data') {
+        queueMicrotask(() => callback(Buffer.alloc(101, 'x')));
+        queueMicrotask(() => callback(Buffer.alloc(10, 'y')));
+      }
+      if (event === 'end') queueMicrotask(callback);
+      return streaming;
+    };
+    const streamed = mkRes();
+    await mod.requestHandler(streaming, streamed);
+    expect(streamed.writeHead).toHaveBeenCalledTimes(1);
+    expect(streamed.writeHead).toHaveBeenCalledWith(413, expect.anything());
+    expect(streamed.end).toHaveBeenCalledTimes(1);
+
     restore(s);
   });
 

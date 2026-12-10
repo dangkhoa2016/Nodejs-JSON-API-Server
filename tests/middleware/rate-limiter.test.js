@@ -156,6 +156,41 @@ describe('Rate Limiter Middleware', () => {
       await rateLimiter(req, res, () => {});
       expect(res.setHeader).toHaveBeenCalledWith('X-RateLimit-Limit', '50');
     });
+
+    it('should expose updateConfig method', () => {
+      const rateLimiter = createRateLimiter(null, { max: 100 });
+      expect(typeof rateLimiter.updateConfig).toBe('function');
+    });
+
+    it('updateConfig should disable rate limiting at runtime', async () => {
+      const rateLimiter = createRateLimiter(null, { max: 1 });
+      const res = { setHeader: vi.fn(), writeHead: vi.fn().mockReturnThis(), end: vi.fn() };
+      const req = { path: '/test', headers: {}, socket: { remoteAddress: '127.0.0.1' } };
+      await rateLimiter(req, res, () => {});
+      res.setHeader.mockClear();
+
+      const next = vi.fn();
+      const res2 = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+      const req2 = { path: '/test', headers: {}, socket: { remoteAddress: '127.0.0.1' } };
+      rateLimiter.updateConfig({ enabled: false });
+      await rateLimiter(req2, res2, next);
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it('updateConfig should change rate limit max at runtime', async () => {
+      const rateLimiter = createRateLimiter(null, { max: 100 });
+      const req = { path: '/test', headers: {}, socket: { remoteAddress: '127.0.0.1' } };
+      const res = { setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() };
+      await rateLimiter(req, res, () => {});
+      expect(res.setHeader).toHaveBeenCalledWith('X-RateLimit-Limit', '100');
+
+      rateLimiter.updateConfig({ max: 1 });
+      res.setHeader.mockClear();
+      const res2 = { setHeader: vi.fn(), writeHead: vi.fn().mockReturnThis(), end: vi.fn() };
+      const req2 = { path: '/test', headers: {}, socket: { remoteAddress: '127.0.0.1' } };
+      await rateLimiter(req2, res2, () => {});
+      expect(res2.writeHead).toHaveBeenCalledWith(429, expect.any(Object));
+    });
   });
 
   describe('memFallback', () => {
@@ -192,13 +227,13 @@ describe('Rate Limiter Middleware', () => {
       expect(info2.remaining).toBe(8);
     });
 
-    it('should increment violationCount on each violation within block', () => {
+    it('should not escalate repeated requests within an active block', () => {
       const info1 = memFallback('127.0.0.1', 1, 60000);
       expect(info1.violationCount).toBe(0);
       const info2 = memFallback('127.0.0.1', 1, 60000);
       expect(info2.violationCount).toBe(1);
       const info3 = memFallback('127.0.0.1', 1, 60000);
-      expect(info3.violationCount).toBe(2);
+      expect(info3.violationCount).toBe(1);
     });
 
     it('should carry over violationCount when window expires but block continues', () => {
@@ -210,29 +245,35 @@ describe('Rate Limiter Middleware', () => {
       expect(info3.violationCount).toBe(1);
     });
 
-    it('should use correct retryAfter values for escalation within block', () => {
+    it('should escalate only after the previous block expires', () => {
+      vi.useFakeTimers();
       const info1 = memFallback('127.0.0.1', 1, 60000);
       expect(info1.retryAfter).toBe(0);
       const info2 = memFallback('127.0.0.1', 1, 60000);
       expect(info2.retryAfter).toBe(300);
       const info3 = memFallback('127.0.0.1', 1, 60000);
-      expect(info3.retryAfter).toBe(1200);
+      expect(info3.retryAfter).toBe(300);
+      vi.advanceTimersByTime(301000);
+      expect(memFallback('127.0.0.1', 1, 60000).limited).toBe(false);
+      expect(memFallback('127.0.0.1', 1, 60000).retryAfter).toBe(1200);
     });
   });
 
   describe('checkRedis', () => {
     it('should return correct info when not rate limited', async () => {
-      const redisStub = { eval: vi.fn().mockResolvedValue([50, 50, 60, 0, false]) };
+      const redisStub = { eval: vi.fn().mockResolvedValue([50, 50, 60, 0, 0]) };
       const info = await checkRedis(redisStub, '127.0.0.1', 100, 60);
       expect(info.count).toBe(50);
       expect(info.limited).toBe(false);
+      expect(Math.abs(info.reset - Math.floor(Date.now() / 1000) - 60)).toBeLessThanOrEqual(1);
     });
 
     it('should return correct info when rate limited', async () => {
-      const redisStub = { eval: vi.fn().mockResolvedValue([101, 0, 300, 300, true]) };
+      const redisStub = { eval: vi.fn().mockResolvedValue([101, 0, 300, 300, 1]) };
       const info = await checkRedis(redisStub, '127.0.0.1', 100, 60);
       expect(info.limited).toBe(true);
       expect(info.retryAfter).toBe(300);
+      expect(Math.abs(info.reset - Math.floor(Date.now() / 1000) - 300)).toBeLessThanOrEqual(1);
     });
 
     it('should throw when circuit breaker is open', async () => {
@@ -302,7 +343,7 @@ describe('Rate Limiter Middleware', () => {
         socket: { remoteAddress: '127.0.0.1' },
       };
       const ip = getClientIp(req);
-      expect(ip).toBe('10.0.1.5');
+      expect(ip).toBe('192.168.1.1');
     });
 
     it('should use remoteAddress when not from trusted proxy', () => {
@@ -321,6 +362,12 @@ describe('Rate Limiter Middleware', () => {
       };
       const ip = getClientIp(req);
       expect(ip).toBe('192.168.1.1');
+    });
+
+    it('normalizes equivalent IPv6 and mapped IPv4 representations', () => {
+      const resolve = (remoteAddress) => getClientIp({ headers: {}, socket: { remoteAddress } });
+      expect(resolve('2001:0DB8:0:0:0:0:0:1')).toBe('2001:db8::1');
+      expect(resolve('::FFFF:c000:201')).toBe('192.0.2.1');
     });
 
     it('should handle IPv6 addresses', () => {
@@ -359,17 +406,41 @@ describe('Rate Limiter Middleware', () => {
       expect(ip).toBe('2001:db8::1');
     });
 
-    it('should return first IP from X-Forwarded-For when multiple IPs', () => {
+    it('uses the first forwarded address when all hops are trusted', () => {
+      expect(
+        getClientIp({
+          headers: { 'x-forwarded-for': '::1, 127.0.0.1' },
+          socket: { remoteAddress: '127.0.0.1' },
+        }),
+      ).toBe('::1');
+    });
+
+    it('uses a valid X-Real-IP from a trusted peer when XFF is absent', () => {
+      expect(
+        getClientIp({
+          headers: { 'x-real-ip': '198.51.100.20' },
+          socket: { remoteAddress: '127.0.0.1' },
+        }),
+      ).toBe('198.51.100.20');
+    });
+
+    it('should return nearest untrusted hop from X-Forwarded-For', () => {
       const req = {
         headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8, 9.10.11.12' },
         socket: { remoteAddress: '127.0.0.1' },
       };
       const ip = getClientIp(req);
-      expect(ip).toBe('1.2.3.4');
+      expect(ip).toBe('9.10.11.12');
     });
   });
 
   describe('isTrustedProxy', () => {
+    it('should not trust private networks by default', () => {
+      expect(isTrustedProxy('10.0.0.5')).toBe(false);
+      expect(isTrustedProxy('10.0.0.5', ['10.0.0.0/99'])).toBe(false);
+      expect(isTrustedProxy('2001:db8::5', ['2001:db8::/32'])).toBe(true);
+    });
+
     it('should match localhost', () => {
       expect(isTrustedProxy('127.0.0.1')).toBe(true);
     });
@@ -379,17 +450,17 @@ describe('Rate Limiter Middleware', () => {
     });
 
     it('should match 10.0.0.0/8 range', () => {
-      expect(isTrustedProxy('10.0.0.5')).toBe(true);
-      expect(isTrustedProxy('10.255.255.255')).toBe(true);
+      expect(isTrustedProxy('10.0.0.5', ['10.0.0.0/8'])).toBe(true);
+      expect(isTrustedProxy('10.255.255.255', ['10.0.0.0/8'])).toBe(true);
     });
 
     it('should match 172.16.0.0/12 range', () => {
-      expect(isTrustedProxy('172.16.0.1')).toBe(true);
-      expect(isTrustedProxy('172.31.255.255')).toBe(true);
+      expect(isTrustedProxy('172.16.0.1', ['172.16.0.0/12'])).toBe(true);
+      expect(isTrustedProxy('172.31.255.255', ['172.16.0.0/12'])).toBe(true);
     });
 
     it('should match 192.168.0.0/16 range', () => {
-      expect(isTrustedProxy('192.168.1.1')).toBe(true);
+      expect(isTrustedProxy('192.168.1.1', ['192.168.0.0/16'])).toBe(true);
     });
 
     it('should not match IPs outside trusted ranges', () => {
@@ -503,5 +574,57 @@ describe('Rate Limiter Middleware', () => {
       rateLimiter.triggerCleanup();
       expect(memStore.size()).toBe(1);
     });
+  });
+});
+
+describe('authenticated client IP assertion', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it('uses verified IP and rejects invalid assertions before the limiter', async () => {
+    vi.stubEnv('CLIENT_IP_HEADER', 'X-Client-IP');
+    vi.stubEnv('CLIENT_IP_PROXY_TOKEN', 'a'.repeat(32));
+    vi.stubEnv('TRUSTED_PROXIES', '["127.0.0.1"]');
+    const {
+      getClientIp,
+      createRateLimiter,
+      resetMemStore,
+    } = require('../../src/middleware/rate-limiter');
+    resetMemStore();
+    const headers = {
+      'x-client-ip': '192.0.2.10',
+      'x-client-ip-proxy-token': 'a'.repeat(32),
+      'x-forwarded-for': '192.0.2.99',
+    };
+    const req = {
+      path: '/api/users',
+      method: 'GET',
+      headers,
+      socket: { remoteAddress: '127.0.0.1' },
+    };
+    expect(getClientIp(req)).toBe('192.0.2.10');
+    const next = vi.fn();
+    const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
+    const limiter = createRateLimiter(null, { logger: { warn: vi.fn(), error: vi.fn() } });
+    for (const invalid of [
+      { ...req, headers: {} },
+      { ...req, headers: { ...headers, 'x-client-ip-proxy-token': 'wrong' } },
+      { ...req, headers: { ...headers, 'x-client-ip': '192.0.2.10, 192.0.2.11' } },
+      { ...req, socket: { remoteAddress: '192.0.2.40' } },
+      {
+        ...req,
+        headersDistinct: {
+          'x-client-ip': ['192.0.2.10'],
+          'x-client-ip-proxy-token': ['a'.repeat(32), 'a'.repeat(32)],
+        },
+      },
+    ]) {
+      expect(getClientIp(invalid)).toBe('unknown');
+      await limiter(invalid, res, next);
+    }
+    expect(res.writeHead).toHaveBeenCalledTimes(5);
+    expect(res.writeHead).toHaveBeenCalledWith(403, { 'Content-Type': 'application/json' });
+    expect(next).not.toHaveBeenCalled();
+    await limiter(req, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.setHeader).toHaveBeenCalledWith('X-RateLimit-Store', 'memory');
   });
 });

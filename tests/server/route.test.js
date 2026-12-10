@@ -26,6 +26,82 @@ vi.mock('../../src/config/load-env.js', () => ({ loadEnv: () => {} }));
 vi.mock('../../src/config/index.js', () => configMockFactory());
 
 describe('route.js', () => {
+  it('checks missing credentials, revalidates expired auth and bypasses rate limiting for preflight', async () => {
+    const keys = [
+      '../../src/config/index.js',
+      '../../src/db/index.js',
+      '../../src/server/route.js',
+    ];
+    const entries = keys.map((key) => {
+      const resolved = _require.resolve(key);
+      return [resolved, _require.cache[resolved]];
+    });
+    const saved = save('ADMIN_KEY');
+    process.env.ADMIN_KEY = 'test-key';
+    const lookup = vi.fn().mockReturnValue(null);
+    const verify = vi.spyOn(_require('argon2'), 'verify').mockResolvedValue(true);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const config = configMockFactory();
+    const mockDb = mkDb({
+      getWrappedDb: () => ({ prepare: () => ({ get: lookup }) }),
+      listAll: () => [{ key: 'PUBLIC_SETTING', value: 'fixture' }],
+    });
+    const limiter = vi.fn((_req, _res, next) => next());
+    try {
+      for (const [resolved] of entries) delete _require.cache[resolved];
+      for (const [index, exports] of [config, mockDb].entries()) {
+        const [resolved] = entries[index];
+        _require.cache[resolved] = { exports, id: resolved, filename: resolved, loaded: true };
+      }
+      const createRouter = _require('../../src/server/route.js');
+      const { requestHandler } = createRouter(limiter, Buffer.alloc(0), Buffer.alloc(0), {
+        connected: false,
+      });
+      async function request(method, authorization) {
+        const res = mkRes();
+        await requestHandler(
+          mkReq('/api/admin/settings', method, authorization ? { authorization } : {}),
+          res,
+        );
+        return res;
+      }
+      expect((await request('OPTIONS')).writeHead).toHaveBeenCalledWith(204, expect.anything());
+      expect(limiter).not.toHaveBeenCalled();
+      expect((await request('GET')).writeHead).toHaveBeenCalledWith(401, expect.anything());
+      expect(lookup).not.toHaveBeenCalled();
+      expect((await request('GET', 'Bearer test-key')).writeHead).toHaveBeenCalledWith(
+        401,
+        expect.anything(),
+      );
+      expect(verify).not.toHaveBeenCalled();
+      lookup.mockReturnValue({ value: 'fixture-hash' });
+      expect((await request('GET', 'Bearer test-key')).writeHead).toHaveBeenCalledWith(
+        200,
+        expect.anything(),
+      );
+      expect((await request('GET', 'Bearer test-key')).writeHead).toHaveBeenCalledWith(
+        200,
+        expect.anything(),
+      );
+      expect(verify).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(6001);
+      verify.mockResolvedValue(false);
+      expect((await request('GET', 'Bearer test-key')).writeHead).toHaveBeenCalledWith(
+        401,
+        expect.anything(),
+      );
+      expect(verify).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+      verify.mockRestore();
+      for (const [resolved, cached] of entries) {
+        if (cached) _require.cache[resolved] = cached;
+        else delete _require.cache[resolved];
+      }
+      restore(saved);
+    }
+  });
+
   it('serves favicon.ico and favicon.png', async () => {
     const s = save('START_SERVER', 'PORT', 'REDIS_URL');
     setEnv({ START_SERVER: 'false', PORT: '0', REDIS_URL: '' });
@@ -54,7 +130,7 @@ describe('route.js', () => {
     restore(s);
   });
 
-  it('handles JSON body "null" by converting to empty object', async () => {
+  it('rejects JSON body "null"', async () => {
     const s = save('START_SERVER', 'PORT', 'REDIS_URL', 'DB_PATH');
     setEnv({ START_SERVER: 'false', PORT: '0', REDIS_URL: '', DB_PATH: ':memory:' });
     const mockDb = mkDb({ insertOne: vi.fn((table, body) => ({ id: 1, ...body })) });
@@ -77,9 +153,10 @@ describe('route.js', () => {
 
       const res = mkRes();
       await requestHandler(mkReq('/api/users', 'POST', {}, 'null'), res);
-      expect(res.writeHead).toHaveBeenCalledWith(201, expect.anything());
+      expect(res.writeHead).toHaveBeenCalledWith(400, expect.anything());
       const body = JSON.parse(res.end.mock.calls[0][0]);
-      expect(body).toEqual({ id: 1 });
+      expect(body.error).toBe('Request body must be a JSON object');
+      expect(mockDb.insertOne).not.toHaveBeenCalled();
     } finally {
       delete _require.cache[resolvedDb];
     }
@@ -714,6 +791,398 @@ describe('route.js', () => {
       expect(res.writeHead).toHaveBeenCalledWith(404, expect.anything());
     } finally {
       delete _require.cache[resolvedDb];
+    }
+    restore(s);
+  });
+
+  it.each([
+    { rows: [{ key: 'REDIS_HOST', value: '10.0.0.1' }], expectedHost: '10.0.0.1' },
+    { rows: [], expectedHost: '127.0.0.1' },
+  ])('handles Redis reconnect failure with host $expectedHost', async ({ rows, expectedHost }) => {
+    const s = save('START_SERVER', 'PORT', 'REDIS_URL', 'DB_PATH', 'ADMIN_KEY');
+    setEnv({
+      START_SERVER: 'false',
+      PORT: '0',
+      REDIS_URL: '',
+      DB_PATH: ':memory:',
+      ADMIN_KEY: 'secret',
+    });
+
+    const argon2 = _require('argon2');
+    const origVerify = argon2.verify;
+    const origHash = argon2.hash;
+    argon2.verify = vi.fn().mockResolvedValue(true);
+    argon2.hash = vi.fn().mockResolvedValue('$argon2id$hash');
+
+    const mockDb = mkDb({
+      getWrappedDb: () => ({
+        prepare: (sql) => {
+          if (sql.includes('SELECT value FROM settings'))
+            return { get: () => ({ value: '$argon2id$hash' }) };
+          if (sql.includes('SELECT * FROM settings WHERE key = ?')) return { get: () => null };
+          if (sql.includes('SELECT key, value FROM settings WHERE key IN'))
+            return { all: () => rows };
+          return { all: () => [], get: () => null, run: () => {} };
+        },
+        exec: () => {},
+      }),
+      listAll: () => [{ key: 'ADMIN_KEY', value: '$argon2id$hash' }],
+      TABLES: ['users', 'posts', 'comments', 'albums', 'photos', 'todos', 'settings'],
+    });
+
+    const resolvedConfig = _require.resolve('../../src/config/index.js');
+    const origConfigCache = _require.cache[resolvedConfig];
+    clearCjs(
+      '../../src/server/index.js',
+      '../../src/server/route.js',
+      '../../src/db/index.js',
+      '../../src/middleware/rate-limiter.js',
+      '../../src/config/index.js',
+    );
+    const resolvedDb = _require.resolve('../../src/db/index.js');
+    const resolvedRedis = _require.resolve('../../src/redis/index.js');
+    const { mockRedisClass, mockClient } = mkRedis({
+      reconnect: vi.fn().mockRejectedValue(new Error('No Redis')),
+    });
+    const origDbCache = _require.cache[resolvedDb];
+    const origRedisCache = _require.cache[resolvedRedis];
+    _require.cache[resolvedDb] = {
+      exports: mockDb,
+      id: resolvedDb,
+      filename: resolvedDb,
+      loaded: true,
+    };
+    _require.cache[resolvedRedis] = {
+      exports: mockRedisClass,
+      id: resolvedRedis,
+      filename: resolvedRedis,
+      loaded: true,
+    };
+
+    try {
+      vi.resetModules();
+      const { requestHandler } = await import('../../src/server/index.js');
+
+      const res = mkRes();
+      await requestHandler(
+        mkReq(
+          '/api/admin/settings/REDIS_HOST',
+          'PATCH',
+          { authorization: 'Bearer secret' },
+          JSON.stringify({ value: '10.0.0.1' }),
+        ),
+        res,
+      );
+      expect(res.writeHead).toHaveBeenCalledWith(201, expect.anything());
+      expect(mockClient.reconnect).toHaveBeenCalledWith({
+        host: expectedHost,
+        port: 6379,
+        db: 0,
+        password: undefined,
+      });
+    } finally {
+      argon2.verify = origVerify;
+      argon2.hash = origHash;
+      if (origDbCache) _require.cache[resolvedDb] = origDbCache;
+      else delete _require.cache[resolvedDb];
+      if (origRedisCache) _require.cache[resolvedRedis] = origRedisCache;
+      else delete _require.cache[resolvedRedis];
+      if (origConfigCache) _require.cache[resolvedConfig] = origConfigCache;
+      else delete _require.cache[resolvedConfig];
+    }
+    restore(s);
+  });
+
+  it('rejects invalid rate-limit setting values before persisting them', async () => {
+    const s = save('START_SERVER', 'PORT', 'REDIS_URL', 'DB_PATH', 'ADMIN_KEY');
+    setEnv({
+      START_SERVER: 'false',
+      PORT: '0',
+      REDIS_URL: '',
+      DB_PATH: ':memory:',
+      ADMIN_KEY: 'secret',
+      RATE_LIMIT_ENABLED: 'false',
+    });
+
+    const argon2 = _require('argon2');
+    const origVerify = argon2.verify;
+    const origHash = argon2.hash;
+    argon2.verify = vi.fn().mockResolvedValue(true);
+    argon2.hash = vi.fn().mockResolvedValue('$argon2id$hash');
+
+    const mockDb = mkDb({
+      getWrappedDb: () => ({
+        prepare: (sql) => {
+          if (sql.includes('SELECT value FROM settings'))
+            return { get: () => ({ value: '$argon2id$hash' }) };
+          if (sql.includes('SELECT * FROM settings WHERE key = ?')) return { get: () => null };
+          return { all: () => [], get: () => null, run: () => {} };
+        },
+        exec: () => {},
+      }),
+      listAll: () => [],
+      TABLES: ['users', 'posts', 'comments', 'albums', 'photos', 'todos', 'settings'],
+    });
+
+    const resolvedConfig = _require.resolve('../../src/config/index.js');
+    const origConfigCache = _require.cache[resolvedConfig];
+    clearCjs(
+      '../../src/server/index.js',
+      '../../src/server/route.js',
+      '../../src/db/index.js',
+      '../../src/middleware/rate-limiter.js',
+      '../../src/config/index.js',
+    );
+    const resolvedDb = _require.resolve('../../src/db/index.js');
+    const resolvedRedis = _require.resolve('../../src/redis/index.js');
+    const { mockRedisClass } = mkRedis();
+    const origDbCache = _require.cache[resolvedDb];
+    const origRedisCache = _require.cache[resolvedRedis];
+    _require.cache[resolvedDb] = {
+      exports: mockDb,
+      id: resolvedDb,
+      filename: resolvedDb,
+      loaded: true,
+    };
+    _require.cache[resolvedRedis] = {
+      exports: mockRedisClass,
+      id: resolvedRedis,
+      filename: resolvedRedis,
+      loaded: true,
+    };
+
+    try {
+      vi.resetModules();
+      const { requestHandler } = await import('../../src/server/index.js');
+
+      const resMax = mkRes();
+      await requestHandler(
+        mkReq(
+          '/api/admin/settings/RATE_LIMIT_MAX',
+          'PATCH',
+          { authorization: 'Bearer secret' },
+          JSON.stringify({ value: 'abc' }),
+        ),
+        resMax,
+      );
+      expect(resMax.writeHead).toHaveBeenCalledWith(400, expect.anything());
+
+      const resWin = mkRes();
+      await requestHandler(
+        mkReq(
+          '/api/admin/settings/RATE_LIMIT_WINDOW_MS',
+          'PATCH',
+          { authorization: 'Bearer secret' },
+          JSON.stringify({ value: 'xyz' }),
+        ),
+        resWin,
+      );
+      expect(resWin.writeHead).toHaveBeenCalledWith(400, expect.anything());
+    } finally {
+      argon2.verify = origVerify;
+      argon2.hash = origHash;
+      if (origDbCache) _require.cache[resolvedDb] = origDbCache;
+      else delete _require.cache[resolvedDb];
+      if (origRedisCache) _require.cache[resolvedRedis] = origRedisCache;
+      else delete _require.cache[resolvedRedis];
+      if (origConfigCache) _require.cache[resolvedConfig] = origConfigCache;
+      else delete _require.cache[resolvedConfig];
+    }
+    restore(s);
+  });
+
+  it('covers REDIS_URL truthy branch in applyRedisUpdate', async () => {
+    const s = save('START_SERVER', 'PORT', 'REDIS_URL', 'DB_PATH', 'ADMIN_KEY');
+    setEnv({
+      START_SERVER: 'false',
+      PORT: '0',
+      REDIS_URL: '',
+      DB_PATH: ':memory:',
+      ADMIN_KEY: 'secret',
+      RATE_LIMIT_ENABLED: 'false',
+    });
+
+    const argon2 = _require('argon2');
+    const origVerify = argon2.verify;
+    const origHash = argon2.hash;
+    argon2.verify = vi.fn().mockResolvedValue(true);
+    argon2.hash = vi.fn().mockResolvedValue('$argon2id$hash');
+
+    const mockDb = mkDb({
+      getWrappedDb: () => ({
+        prepare: (sql) => {
+          if (sql.includes('SELECT value FROM settings'))
+            return { get: () => ({ value: '$argon2id$hash' }) };
+          if (sql.includes('SELECT key, value FROM settings WHERE key IN'))
+            return { all: () => [{ key: 'REDIS_URL', value: 'redis://myhost:6379/0' }] };
+          return { all: () => [], get: () => null, run: () => {} };
+        },
+        exec: () => {},
+      }),
+      listAll: () => [],
+      TABLES: ['users', 'posts', 'comments', 'albums', 'photos', 'todos', 'settings'],
+    });
+
+    const resolvedConfig = _require.resolve('../../src/config/index.js');
+    const origConfigCache = _require.cache[resolvedConfig];
+    clearCjs(
+      '../../src/server/index.js',
+      '../../src/server/route.js',
+      '../../src/db/index.js',
+      '../../src/middleware/rate-limiter.js',
+      '../../src/config/index.js',
+    );
+    const resolvedDb = _require.resolve('../../src/db/index.js');
+    const resolvedRedis = _require.resolve('../../src/redis/index.js');
+    const { mockRedisClass } = mkRedis({
+      reconnect: vi.fn().mockRejectedValue(new Error('No Redis')),
+    });
+    const origDbCache = _require.cache[resolvedDb];
+    const origRedisCache = _require.cache[resolvedRedis];
+    _require.cache[resolvedDb] = {
+      exports: mockDb,
+      id: resolvedDb,
+      filename: resolvedDb,
+      loaded: true,
+    };
+    _require.cache[resolvedRedis] = {
+      exports: mockRedisClass,
+      id: resolvedRedis,
+      filename: resolvedRedis,
+      loaded: true,
+    };
+
+    try {
+      vi.resetModules();
+      const { requestHandler } = await import('../../src/server/index.js');
+
+      const res = mkRes();
+      await requestHandler(
+        mkReq(
+          '/api/admin/settings/REDIS_HOST',
+          'PATCH',
+          { authorization: 'Bearer secret' },
+          JSON.stringify({ value: '10.0.0.1' }),
+        ),
+        res,
+      );
+      expect(res.writeHead).toHaveBeenCalledWith(201, expect.anything());
+    } finally {
+      argon2.verify = origVerify;
+      argon2.hash = origHash;
+      if (origDbCache) _require.cache[resolvedDb] = origDbCache;
+      else delete _require.cache[resolvedDb];
+      if (origRedisCache) _require.cache[resolvedRedis] = origRedisCache;
+      else delete _require.cache[resolvedRedis];
+      if (origConfigCache) _require.cache[resolvedConfig] = origConfigCache;
+      else delete _require.cache[resolvedConfig];
+    }
+    restore(s);
+  });
+
+  it('covers PATCH existing setting UPDATE path and writableEnded', async () => {
+    const s = save('START_SERVER', 'PORT', 'REDIS_URL', 'DB_PATH', 'ADMIN_KEY');
+    setEnv({
+      START_SERVER: 'false',
+      PORT: '0',
+      REDIS_URL: '',
+      DB_PATH: ':memory:',
+      ADMIN_KEY: 'secret',
+      RATE_LIMIT_ENABLED: 'false',
+    });
+
+    const argon2 = _require('argon2');
+    const origVerify = argon2.verify;
+    const origHash = argon2.hash;
+    argon2.verify = vi.fn().mockResolvedValue(true);
+    argon2.hash = vi.fn().mockResolvedValue('$argon2id$hash');
+
+    const settingsTable = [
+      {
+        key: 'ADMIN_KEY',
+        value: '$argon2id$hash',
+        description: 'Admin key',
+        updated_at: '2025-01-01',
+      },
+      {
+        key: 'RATE_LIMIT_MAX',
+        value: '100',
+        description: 'Rate limit max',
+        updated_at: '2025-01-01',
+      },
+    ];
+    const mockDb = mkDb({
+      getWrappedDb: () => ({
+        prepare: (sql) => {
+          if (sql.includes('SELECT value FROM settings')) return { get: () => settingsTable[0] };
+          return {
+            all: () => settingsTable,
+            get: (key) => settingsTable.find((s) => s.key === key) || null,
+            run: () => {},
+          };
+        },
+        exec: () => {},
+      }),
+      listAll: () => settingsTable,
+      TABLES: ['users', 'posts', 'comments', 'albums', 'photos', 'todos', 'settings'],
+    });
+
+    const resolvedConfig = _require.resolve('../../src/config/index.js');
+    clearCjs(
+      '../../src/server/index.js',
+      '../../src/server/route.js',
+      '../../src/db/index.js',
+      '../../src/middleware/rate-limiter.js',
+      '../../src/config/index.js',
+    );
+    const resolvedDb = _require.resolve('../../src/db/index.js');
+    const resolvedRedis = _require.resolve('../../src/redis/index.js');
+    const { mockRedisClass } = mkRedis();
+    const origDbCache = _require.cache[resolvedDb];
+    const origRedisCache = _require.cache[resolvedRedis];
+    const origConfigCache = _require.cache[resolvedConfig];
+    _require.cache[resolvedDb] = {
+      exports: mockDb,
+      id: resolvedDb,
+      filename: resolvedDb,
+      loaded: true,
+    };
+    _require.cache[resolvedRedis] = {
+      exports: mockRedisClass,
+      id: resolvedRedis,
+      filename: resolvedRedis,
+      loaded: true,
+    };
+
+    try {
+      vi.resetModules();
+      const { requestHandler } = await import('../../src/server/index.js');
+
+      const res1 = mkRes();
+      await requestHandler(
+        mkReq(
+          '/api/admin/settings/RATE_LIMIT_MAX',
+          'PATCH',
+          { authorization: 'Bearer secret' },
+          JSON.stringify({ value: '200' }),
+        ),
+        res1,
+      );
+      expect(res1.writeHead).toHaveBeenCalledWith(200, expect.anything());
+
+      const res2 = mkRes();
+      res2.writableEnded = true;
+      await requestHandler(mkReq('/api/users', 'GET'), res2);
+      expect(res2.writeHead).not.toHaveBeenCalled();
+    } finally {
+      argon2.verify = origVerify;
+      argon2.hash = origHash;
+      if (origDbCache) _require.cache[resolvedDb] = origDbCache;
+      else delete _require.cache[resolvedDb];
+      if (origRedisCache) _require.cache[resolvedRedis] = origRedisCache;
+      else delete _require.cache[resolvedRedis];
+      if (origConfigCache) _require.cache[resolvedConfig] = origConfigCache;
+      else delete _require.cache[resolvedConfig];
     }
     restore(s);
   });
