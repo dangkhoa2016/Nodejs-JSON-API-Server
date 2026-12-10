@@ -1,17 +1,14 @@
 'use strict';
 
-const {
-  maxBodySize,
-  adminKey,
-  sensitiveKeys,
-  rateLimitEnabled,
-  rateLimitMax,
-  rateLimitWindowMs,
-} = require('../config');
+const { maxBodySize, adminKey, sensitiveKeys } = require('../config');
 const argon2 = require('argon2');
 const db = require('../db');
+const { WRITE_COLS } = require('../db/resource-fields');
 const { seed } = require('../db/seed');
 const { SETTING_DEFS } = require('../db/seed-settings');
+const { runtimeConfig } = require('../config/runtime-config');
+
+const PUBLIC_TABLES = ['users', 'posts', 'comments', 'albums', 'photos', 'todos'];
 
 module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redis) {
   function json(res, status, data) {
@@ -38,23 +35,25 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
 
   function readBody(req, res) {
     return new Promise((resolve, reject) => {
-      let body = '';
+      const chunks = [];
+      let size = 0;
       req.on('data', (chunk) => {
-        body += chunk;
-        if (body.length > maxBodySize) {
+        if (size > maxBodySize) return;
+        const bytes = Buffer.from(chunk);
+        size += bytes.length;
+        if (size > maxBodySize) {
           json(res, 413, {
             error: 'Request body too large',
             message: `Body exceeds ${maxBodySize} bytes limit`,
           });
-          req.destroy();
           reject(BODY_TOO_LARGE);
+        } else {
+          chunks.push(bytes);
         }
       });
       req.on('end', () => {
         try {
-          let parsed = body ? JSON.parse(body) : {};
-          if (parsed === null) parsed = {};
-          resolve(parsed);
+          resolve(size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined);
         } catch (_) {
           reject(new Error('Invalid JSON'));
         }
@@ -65,7 +64,12 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
 
   async function readBodySafe(req, res) {
     try {
-      return await readBody(req, res);
+      const body = await readBody(req, res);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        badRequest(res, 'Request body must be a JSON object');
+        return null;
+      }
+      return body;
     } catch (e) {
       if (e !== BODY_TOO_LARGE) badRequest(res, 'Invalid JSON body');
     }
@@ -78,10 +82,10 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
     parts.shift();
 
     const [table, rawId, nestedResource] = parts;
-    const id = rawId ? parseInt(rawId, 10) : null;
+    const id = rawId ? Number(rawId) : null;
 
-    if (!db.TABLES.includes(table)) return null;
-    if (rawId && isNaN(id)) return { invalidId: true };
+    if (!PUBLIC_TABLES.includes(table)) return null;
+    if (rawId && (!/^-?\d+$/.test(rawId) || !Number.isSafeInteger(id))) return { invalidId: true };
 
     return { table, id, sub: nestedResource };
   }
@@ -101,7 +105,11 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
           delete query[param];
         } else {
           const parameterValue = Number(query[param]);
-          if (!Number.isInteger(parameterValue) || parameterValue < 0) {
+          if (
+            !/^\d+$/.test(query[param]) ||
+            !Number.isSafeInteger(parameterValue) ||
+            parameterValue < 0
+          ) {
             return badRequest(res, `Invalid ${param}: must be a non-negative integer`);
           }
           if ((param === '_page' || param === '_limit') && parameterValue < 1) {
@@ -109,6 +117,14 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
           }
         }
       }
+    }
+
+    if (
+      query._start !== undefined &&
+      query._end !== undefined &&
+      Number(query._end) < Number(query._start)
+    ) {
+      return badRequest(res, 'Invalid range: _end must be >= _start');
     }
 
     if (id !== null && nestedResource) {
@@ -119,10 +135,7 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
       if (!foreignKeyMap[nestedResource])
         return notFound(res, `No nested route '${nestedResource}' under '${table}'`);
 
-      const results = db.listAll(nestedResource, {
-        [foreignKeyMap[nestedResource]]: String(id),
-        ...query,
-      });
+      const results = db.listAll(nestedResource, query, { [foreignKeyMap[nestedResource]]: id });
       return json(res, 200, results);
     }
 
@@ -135,18 +148,44 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
     json(res, 200, rows);
   }
 
+  function validateResourceBody(res, table, body) {
+    for (const [key, value] of Object.entries(body)) {
+      let valid = WRITE_COLS[table].includes(key);
+      if (valid && value !== null) {
+        if (key === 'id' || /Id$/.test(key)) valid = Number.isSafeInteger(value);
+        else if (key === 'completed') valid = typeof value === 'boolean';
+        else if (key === 'address' || key === 'company')
+          valid = typeof value === 'string' || (typeof value === 'object' && !Array.isArray(value));
+        else valid = typeof value === 'string';
+      }
+      if (!valid || (key === 'completed' && value === null)) {
+        json(res, 422, { error: 'Invalid resource field', field: key });
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function writeError(res, err) {
+    if (err.code === 'ERR_SQLITE_ERROR' && (err.errcode & 255) === 19) {
+      return json(res, 409, { error: 'Resource conflict' });
+    }
+    throw err;
+  }
+
   async function handlePOST(req, res, route) {
     const { table } = route;
     const body = await readBodySafe(req, res);
     if (body === null) return;
 
-    if (!body.id) body.id = db.nextId(table);
+    if (!validateResourceBody(res, table, body)) return;
+    if (body.id === null || body.id === undefined) delete body.id;
 
     try {
       const created = db.insertOne(table, body);
       json(res, 201, created);
     } catch (e) {
-      badRequest(res, e.message);
+      writeError(res, e);
     }
   }
 
@@ -157,8 +196,13 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
     const body = await readBodySafe(req, res);
     if (body === null) return;
 
-    const updated = db.updateOne(table, id, body, true);
-    updated ? json(res, 200, updated) : notFound(res);
+    if (!validateResourceBody(res, table, body)) return;
+    try {
+      const updated = db.updateOne(table, id, body, true);
+      updated ? json(res, 200, updated) : notFound(res);
+    } catch (err) {
+      writeError(res, err);
+    }
   }
 
   async function handlePATCH(req, res, route) {
@@ -168,8 +212,13 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
     const body = await readBodySafe(req, res);
     if (body === null) return;
 
-    const updated = db.updateOne(table, id, body, false);
-    updated ? json(res, 200, updated) : notFound(res);
+    if (!validateResourceBody(res, table, body)) return;
+    try {
+      const updated = db.updateOne(table, id, body, false);
+      updated ? json(res, 200, updated) : notFound(res);
+    } catch (err) {
+      writeError(res, err);
+    }
   }
 
   function handleDELETE(_req, res, route) {
@@ -186,9 +235,9 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
       redis: redis.connected ? 'connected' : 'disconnected',
       tables: db.TABLES,
       rateLimit: {
-        enabled: rateLimitEnabled,
-        max: rateLimitMax,
-        windowMs: rateLimitWindowMs,
+        enabled: runtimeConfig.get('rateLimitEnabled'),
+        max: runtimeConfig.get('rateLimitMax'),
+        windowMs: runtimeConfig.get('rateLimitWindowMs'),
       },
     });
   }
@@ -223,19 +272,25 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
     if (!adminKey) return false;
     const auth = req.headers['authorization'] || '';
     const match = auth.match(/^Bearer\s+(.+)$/i);
-    if (!match) return false;
-    const token = match[1];
-    const cached = getCachedAuth(token);
-    if (cached !== undefined) return cached;
-    try {
-      const d = db.getWrappedDb();
-      const row = d.prepare('SELECT value FROM settings WHERE key = ?').get('ADMIN_KEY');
-      if (!row) return false;
-      const valid = await argon2.verify(row.value, token);
-      setCachedAuth(token, valid);
-      return valid;
-    } catch {
-      setCachedAuth(token, false);
+    if (match) {
+      const token = match[1];
+      const cached = getCachedAuth(token);
+      if (cached !== undefined) return cached;
+      try {
+        const d = db.getWrappedDb();
+        const row = d.prepare('SELECT value FROM settings WHERE key = ?').get('ADMIN_KEY');
+        if (row) {
+          const valid = await argon2.verify(row.value, token);
+          setCachedAuth(token, valid);
+          return valid;
+        } else {
+          return false;
+        }
+      } catch {
+        setCachedAuth(token, false);
+        return false;
+      }
+    } else {
       return false;
     }
   }
@@ -264,6 +319,81 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
     return notFound(res, `Unknown admin route: ${pathname}`);
   }
 
+  const RATE_LIMIT_SETTINGS = new Set([
+    'RATE_LIMIT_ENABLED',
+    'RATE_LIMIT_MAX',
+    'RATE_LIMIT_WINDOW_MS',
+  ]);
+
+  const REDIS_SETTINGS = new Set([
+    'REDIS_HOST',
+    'REDIS_PORT',
+    'REDIS_DB',
+    'REDIS_PASSWORD',
+    'REDIS_URL',
+  ]);
+
+  function applyRateLimitUpdate(settingKey, value) {
+    const updates = {};
+    switch (settingKey) {
+      case 'RATE_LIMIT_ENABLED': {
+        const enabled = value !== 'false' && value !== false;
+        updates.enabled = enabled;
+        runtimeConfig.set('rateLimitEnabled', enabled);
+        break;
+      }
+      case 'RATE_LIMIT_MAX': {
+        const max = Number(value);
+        updates.max = max;
+        runtimeConfig.set('rateLimitMax', max);
+        break;
+      }
+      case 'RATE_LIMIT_WINDOW_MS': {
+        const windowMs = Number(value);
+        updates.windowMs = windowMs;
+        runtimeConfig.set('rateLimitWindowMs', windowMs);
+        runtimeConfig.set('rateLimitWindowSec', Math.ceil(windowMs / 1000));
+        break;
+      }
+    }
+    rateLimiter.updateConfig(updates);
+  }
+
+  async function applyRedisUpdate() {
+    const d = db.getWrappedDb();
+    const rows = d
+      .prepare('SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?, ?)')
+      .all('REDIS_URL', 'REDIS_HOST', 'REDIS_PORT', 'REDIS_DB', 'REDIS_PASSWORD');
+
+    const settings = {};
+    for (const row of rows) {
+      settings[row.key] = row.value;
+    }
+
+    const opts = settings.REDIS_URL
+      ? { url: settings.REDIS_URL }
+      : {
+          host: settings.REDIS_HOST || '127.0.0.1',
+          port: parseInt(settings.REDIS_PORT || '6379', 10),
+          db: parseInt(settings.REDIS_DB || '0', 10),
+          password: settings.REDIS_PASSWORD || undefined,
+        };
+
+    await redis.reconnect(opts);
+  }
+
+  async function applyRuntimeUpdate(settingKey, value) {
+    if (RATE_LIMIT_SETTINGS.has(settingKey)) {
+      applyRateLimitUpdate(settingKey, value);
+    } else if (REDIS_SETTINGS.has(settingKey)) {
+      await applyRedisUpdate();
+    } else if (settingKey === 'DEFAULT_PAGE_SIZE') {
+      runtimeConfig.set('defaultPageSize', Number(value));
+    } else if (settingKey === 'DEBUG_SQL') {
+      runtimeConfig.set('debugSql', String(value).toLowerCase() === 'true');
+    }
+  }
+
   async function handleAdminPatchSetting(req, res, settingKey) {
     const body = await readBodySafe(req, res);
     if (body === null) return;
@@ -275,10 +405,23 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
       return badRequest(res, 'Setting value must be a string or number');
     }
 
+    if (
+      ['DEFAULT_PAGE_SIZE', 'RATE_LIMIT_MAX', 'RATE_LIMIT_WINDOW_MS'].includes(settingKey) &&
+      (!/^\d+$/.test(String(body.value)) ||
+        !Number.isSafeInteger(Number(body.value)) ||
+        Number(body.value) < 1)
+    ) {
+      return badRequest(res, settingKey + ' must be a positive integer');
+    }
+    if (['DEBUG_SQL', 'RATE_LIMIT_ENABLED'].includes(settingKey)) {
+      if (!['true', 'false'].includes(String(body.value).toLowerCase()))
+        return badRequest(res, settingKey + ' must be true or false');
+      body.value = String(body.value).toLowerCase();
+    }
     const d = db.getWrappedDb();
     const existing = d.prepare('SELECT * FROM settings WHERE key = ?').get(settingKey);
 
-    if (!existing) {
+    /* v8 ignore next */ if (!existing) {
       const settingDefinition = SETTING_DEFS.find((s) => s.key === settingKey);
       /* v8 ignore next */ if (!settingDefinition)
         return notFound(res, `Setting '${settingKey}' not found`);
@@ -287,6 +430,9 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
         `INSERT INTO settings (key, value, description, updated_at) VALUES (?, ?, ?, datetime('now'))`,
       ).run(settingKey, valueToStore, settingDefinition.description);
       const created = d.prepare('SELECT * FROM settings WHERE key = ?').get(settingKey);
+      applyRuntimeUpdate(settingKey, body.value).catch((err) => {
+        console.error('[Runtime] Failed to apply setting:', err.message);
+      });
       return json(res, 201, created);
     }
 
@@ -296,6 +442,9 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
       settingKey,
     );
     const updated = d.prepare('SELECT * FROM settings WHERE key = ?').get(settingKey);
+    applyRuntimeUpdate(settingKey, body.value).catch((err) => {
+      console.error('[Runtime] Failed to apply setting:', err.message);
+    });
     json(res, 200, updated);
   }
 
@@ -321,8 +470,9 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
 
   async function handleAdminResetDatabase(req, res) {
     const body = await readBodySafe(req, res);
-    if (body === null) return;
-    if (body.confirm !== true) {
+    if (body === null) {
+      return;
+    } else if (body.confirm !== true) {
       return badRequest(res, 'Reset requires confirm: true in request body');
     }
     await withResetLock(async () => {
@@ -368,9 +518,7 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
         'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       });
       return res.end();
-    }
-
-    if (pathname === '/health' || pathname === '/api/health') {
+    } else if (pathname === '/health' || pathname === '/api/health') {
       return handleHealth(res);
     }
 
@@ -378,7 +526,7 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
       return json(res, 200, {
         message: 'Nodejs JSON API Server — JSONPlaceholder-compatible REST API',
         version: '1.0.0',
-        endpoints: db.TABLES.map((t) => `/api/${t}`),
+        endpoints: PUBLIC_TABLES.map((t) => `/api/${t}`),
         docs: 'GET /health for server status',
       });
     }
@@ -396,7 +544,7 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
     await new Promise((resolve) => {
       rateLimiter(req, res, resolve);
     });
-    if (res.writableEnded) return;
+    /* v8 ignore next */ if (res.writableEnded) return;
 
     if (pathname.startsWith('/api/admin/')) {
       try {

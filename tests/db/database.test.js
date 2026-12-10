@@ -36,6 +36,32 @@ describe('database.js', () => {
     restore(s);
   });
 
+  it('uses static configuration when runtime settings are absent and validates scope', () => {
+    const saved = save('DB_PATH', 'DEBUG_SQL', 'DEFAULT_PAGE_SIZE');
+    const { runtimeConfig } = _require('../../src/config/runtime-config');
+    const previous = [runtimeConfig.get('debugSql'), runtimeConfig.get('defaultPageSize')];
+    setEnv({ DB_PATH: ':memory:', DEBUG_SQL: 'false', DEFAULT_PAGE_SIZE: '1' });
+    clearCjs('../../src/db/index.js', '../../src/config/index.js');
+    const mod = _require('../../src/db/index.js');
+    const db = mod.getDb();
+    try {
+      runtimeConfig.set('debugSql', undefined);
+      runtimeConfig.set('defaultPageSize', undefined);
+      db.exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)');
+      expect(mod.getWrappedDb()).toBe(db);
+      expect(mod.insertOne('users', {})).toEqual({ id: 1, name: null });
+      mod.insertOne('users', { name: 'second' });
+      expect(mod.listAll('users', { _sort: 'id' })).toEqual([{ id: 1, name: null }]);
+      expect(() => mod.listAll('users', {}, { unsupported: 1 })).toThrow('Invalid scope column');
+    } finally {
+      runtimeConfig.set('debugSql', previous[0]);
+      runtimeConfig.set('defaultPageSize', previous[1]);
+      db.close();
+      clearCjs('../../src/db/index.js', '../../src/config/index.js');
+      restore(saved);
+    }
+  });
+
   it('covers getDb when db is already initialized', () => {
     const s = save('DB_PATH');
     process.env.DB_PATH = path.join(tmpDir, 'db2.db');
@@ -207,7 +233,7 @@ describe('database.js', () => {
     expect(replaced.id).toBe(5);
     expect(replaced.name).toBe('Carol Updated');
     expect(replaced.company).toBeNull();
-    expect(replaced.username).toBe('carol');
+    expect(replaced.username).toBeNull();
 
     const patchedTodo = mod.updateOne('todos', 1, { completed: false, title: 'Patched' }, false);
     expect(patchedTodo.completed).toBe(false);
@@ -403,7 +429,7 @@ describe('database.js', () => {
     expect(res3.sql).toContain('DESC');
 
     const res4 = mod.buildWhere('users', {});
-    expect(res4.sql).toBe('SELECT * FROM users');
+    expect(res4.sql).toMatch(/^SELECT \* FROM users LIMIT \d+ OFFSET 0$/);
     expect(res4.values).toEqual([]);
 
     const res5 = mod.buildWhere('users', { _start: '0', _end: '5' });
@@ -427,6 +453,8 @@ describe('database.js', () => {
       CREATE TABLE todos (id INTEGER PRIMARY KEY, userId INTEGER, title TEXT);
       CREATE TABLE posts (id INTEGER PRIMARY KEY, userId INTEGER, title TEXT);
       CREATE TABLE albums (id INTEGER PRIMARY KEY, userId INTEGER, title TEXT);
+      CREATE TABLE comments (id INTEGER PRIMARY KEY, postId INTEGER, body TEXT);
+      CREATE TABLE photos (id INTEGER PRIMARY KEY, albumId INTEGER, title TEXT);
     `);
     db.prepare("INSERT INTO users (id, name) VALUES (1, 'Alice')").run();
     db.prepare('INSERT INTO todos (id, userId, title) VALUES (?, ?, ?)').run(1, 1, 'Todo 1');
@@ -446,4 +474,53 @@ describe('database.js', () => {
 
     restore(s);
   });
+});
+
+it('bounds resource queries and refuses unknown SQL write columns', () => {
+  const s = save('DB_PATH', 'DEBUG_SQL', 'DEFAULT_PAGE_SIZE', 'MAX_PAGE_SIZE');
+  setEnv({
+    DB_PATH: path.join(tmpDir, 'db-contract-bounds.db'),
+    DEBUG_SQL: 'false',
+    DEFAULT_PAGE_SIZE: '2',
+    MAX_PAGE_SIZE: '3',
+  });
+  clearCjs('../../src/db/index.js', '../../src/config/index.js');
+  const mod = _require('../../src/db/index.js');
+  const db = mod.getDb();
+  db.exec('CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT)');
+  for (let id = 1; id <= 6; id++)
+    db.prepare('INSERT INTO posts (id, title) VALUES (?, ?)').run(id, String(id));
+  expect(mod.listAll('posts')).toHaveLength(2);
+  expect(mod.listAll('posts', { _limit: '999' })).toHaveLength(3);
+  expect(mod.listAll('posts', { _start: '1' })).toHaveLength(3);
+  expect(mod.listAll('posts', { _start: '1', _end: '999' })).toHaveLength(3);
+  expect(() => mod.insertOne('posts', { unexpected: 'bad' })).toThrow('Unknown resource field');
+  expect(() => mod.updateOne('posts', 1, { unexpected: 'bad' })).toThrow('Unknown resource field');
+  expect(mod.getOne('posts', 1).title).toBe('1');
+  restore(s);
+});
+
+it('rolls back all cascade changes when a parent delete fails', () => {
+  const s = save('DB_PATH', 'DEBUG_SQL');
+  setEnv({ DB_PATH: path.join(tmpDir, 'db-contract-rollback.db'), DEBUG_SQL: 'false' });
+  clearCjs('../../src/db/index.js', '../../src/config/index.js');
+  const mod = _require('../../src/db/index.js');
+  const db = mod.getDb();
+  db.exec(`
+    CREATE TABLE users (id INTEGER PRIMARY KEY);
+    CREATE TABLE posts (id INTEGER PRIMARY KEY, userId INTEGER);
+    CREATE TABLE comments (id INTEGER PRIMARY KEY, postId INTEGER);
+    CREATE TABLE albums (id INTEGER PRIMARY KEY, userId INTEGER);
+    CREATE TABLE photos (id INTEGER PRIMARY KEY, albumId INTEGER);
+    CREATE TABLE todos (id INTEGER PRIMARY KEY, userId INTEGER);
+    INSERT INTO users VALUES (1);
+    INSERT INTO posts VALUES (1, 1);
+    INSERT INTO comments VALUES (1, 1);
+    CREATE TRIGGER reject_delete BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT, 'blocked delete'); END;
+  `);
+  expect(() => mod.deleteOne('users', 1)).toThrow('blocked delete');
+  expect(mod.getOne('users', 1)).not.toBeNull();
+  expect(mod.getOne('posts', 1)).not.toBeNull();
+  expect(mod.getOne('comments', 1)).not.toBeNull();
+  restore(s);
 });

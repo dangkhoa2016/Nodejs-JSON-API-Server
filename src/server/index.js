@@ -9,6 +9,7 @@ const {
   redisOpts,
   rateLimitEnabled,
   rateLimitMax,
+  rateLimitWindowMs,
   rateLimitWindowSec,
 } = require('../config');
 const RedisClient = require('../redis');
@@ -17,7 +18,11 @@ const createRouter = require('./route');
 
 const redis = new RedisClient(redisOpts);
 
-const rateLimiter = createRateLimiter(redis, { enabled: rateLimitEnabled });
+const rateLimiter = createRateLimiter(redis, {
+  enabled: rateLimitEnabled,
+  max: rateLimitMax,
+  windowMs: rateLimitWindowMs,
+});
 
 const faviconIco = fs.readFileSync(path.join(__dirname, '..', 'public', 'favicon.ico'));
 const faviconPng = fs.readFileSync(path.join(__dirname, '..', 'public', 'favicon.png'));

@@ -21,6 +21,7 @@ class RedisClient {
     this.queue = [];
     this.buffer = '';
     this._connecting = false;
+    this._nextRecoveryAt = 0;
   }
 
   _encode(...args) {
@@ -102,11 +103,15 @@ class RedisClient {
     this._connecting = true;
 
     return new Promise((resolve, reject) => {
-      this.socket = net.createConnection({ host: this.host, port: this.port });
+      const socket = net.createConnection({ host: this.host, port: this.port });
+      this.socket = socket;
       this._rawBuf = null;
 
-      this.socket.on('data', (chunk) => this._onData(chunk));
-      this.socket.on('error', (err) => {
+      socket.on('data', (chunk) => {
+        if (this.socket === socket) this._onData(chunk);
+      });
+      socket.on('error', (err) => {
+        if (this.socket !== socket) return reject(err);
         this.connected = false;
         this._connecting = false;
         reject(err);
@@ -114,13 +119,15 @@ class RedisClient {
           this.queue.shift().reject(err);
         }
       });
-      this.socket.on('close', () => {
+      socket.on('close', () => {
+        const error = new Error('Redis connection closed');
+        reject(error);
+        if (this.socket !== socket) return;
         this.connected = false;
         this._connecting = false;
+        while (this.queue.length) this.queue.shift().reject(error);
       });
-      this.socket.on('connect', async () => {
-        this.connected = true;
-        this._connecting = false;
+      socket.on('connect', async () => {
         try {
           if (this.password) {
             await this.send('AUTH', this.password);
@@ -128,13 +135,30 @@ class RedisClient {
           if (this.db !== 0) {
             await this.send('SELECT', this.db);
           }
+          if (this.socket !== socket) throw new Error('Redis connection replaced');
+          this.connected = true;
+          this._connecting = false;
           resolve();
         } catch (err) {
-          this.connected = false;
+          if (this.socket === socket) {
+            this.connected = false;
+            this._connecting = false;
+          }
+          socket.destroy();
           reject(err);
         }
       });
     });
+  }
+
+  recover() {
+    if (this.connected || this._connecting || Date.now() < this._nextRecoveryAt) return;
+    this._nextRecoveryAt = Date.now() + 5000;
+    const attempt = this.connect();
+    const socket = this.socket;
+    const timeout = setTimeout(() => socket?.destroy(new Error('Redis recovery timeout')), 1000);
+    timeout.unref();
+    void attempt.catch(() => {}).finally(() => clearTimeout(timeout));
   }
 
   send(...args) {
@@ -189,6 +213,33 @@ class RedisClient {
     }
     this.socket.destroy();
     return Promise.resolve();
+  }
+
+  reconnect(options) {
+    this.quit();
+    for (const item of this.queue) {
+      item.reject(new Error('Reconnecting'));
+    }
+    this.connected = false;
+    this._connecting = false;
+    this.queue = [];
+    this.buffer = '';
+    this._rawBuf = null;
+    this.socket = null;
+    if (options.url) {
+      const parsed = new URL(options.url);
+      this.host = parsed.hostname || '127.0.0.1';
+      this.port = parsed.port ? parseInt(parsed.port, 10) : 6379;
+      this.password = parsed.password || undefined;
+      const dbMatch = parsed.pathname.match(/^\/(\d+)$/);
+      this.db = dbMatch ? parseInt(dbMatch[1], 10) : 0;
+    } else {
+      if (options.host !== undefined) this.host = options.host;
+      if (options.port !== undefined) this.port = options.port;
+      if (options.db !== undefined) this.db = options.db;
+      if (options.password !== undefined) this.password = options.password;
+    }
+    return this.connect();
   }
 }
 

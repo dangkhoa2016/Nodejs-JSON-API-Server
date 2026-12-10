@@ -1,8 +1,10 @@
 'use strict';
 
 const { DatabaseSync } = require('node:sqlite');
-const { dbPath, dbDebugSql, defaultPageSize } = require('../config');
+const { dbPath, dbDebugSql, defaultPageSize, maxPageSize = 100 } = require('../config');
 const { wrapDb } = require('./sql-logger');
+const { WRITE_COLS } = require('./resource-fields');
+const { runtimeConfig } = require('../config/runtime-config');
 
 let db;
 let wrappedDb;
@@ -18,7 +20,7 @@ function getDb() {
 }
 
 function getWrappedDb() {
-  if (!dbDebugSql) return getDb();
+  if (!(runtimeConfig.get('debugSql') ?? dbDebugSql)) return getDb();
   if (!wrappedDb) wrappedDb = wrapDb(getDb());
   return wrappedDb;
 }
@@ -64,7 +66,7 @@ const SEARCH_COLS = {
   settings: ['key', 'value', 'description'],
 };
 
-function buildWhere(table, query = {}) {
+function buildWhere(table, query = {}, scope = {}) {
   const filters = {};
   let page, limit, start, end, sort, order, search;
 
@@ -98,8 +100,11 @@ function buildWhere(table, query = {}) {
   }
 
   const filterColumns = FILTER_COLS[table] || [];
-  const clauses = [];
-  const values = [];
+  const clauses = Object.keys(scope).map((key) => {
+    if (!filterColumns.includes(key)) throw new Error('Invalid scope column');
+    return `${key} = ?`;
+  });
+  const values = Object.values(scope);
 
   for (const [columnName, filterValue] of Object.entries(filters)) {
     const isKnownColumn = filterColumns.includes(columnName);
@@ -134,20 +139,24 @@ function buildWhere(table, query = {}) {
   const hasPage = page !== undefined;
   const hasLimit = limit !== undefined;
   if (start !== undefined) {
-    const rangeLimit = end !== undefined ? end - start : -1;
+    const rangeLimit =
+      end !== undefined ? Math.max(0, Math.min(end - start, maxPageSize)) : maxPageSize;
     sql += ` LIMIT ${rangeLimit} OFFSET ${start}`;
-  } else if (hasPage || hasLimit) {
+  } else if (hasPage || hasLimit || (TABLES.includes(table) && table !== 'settings')) {
     const pageNumber = hasPage ? page : 1;
-    const lim = hasLimit ? limit : defaultPageSize;
-    sql += ` LIMIT ${lim} OFFSET ${(pageNumber - 1) * lim}`;
+    const pageLimit = Math.min(
+      hasLimit ? limit : (runtimeConfig.get('defaultPageSize') ?? defaultPageSize),
+      maxPageSize,
+    );
+    sql += ` LIMIT ${pageLimit} OFFSET ${(pageNumber - 1) * pageLimit}`;
   }
 
   return { sql, values };
 }
 
-function listAll(table, query = {}) {
+function listAll(table, query = {}, scope = {}) {
   const database = getWrappedDb();
-  const { sql, values } = buildWhere(table, query);
+  const { sql, values } = buildWhere(table, query, scope);
   const rows = database.prepare(sql).all(...values);
   return rows.map((r) => parseRow(table, r));
 }
@@ -158,7 +167,15 @@ function getOne(table, id) {
   return parseRow(table, row);
 }
 
+function validateWriteColumns(table, data) {
+  const allowed = WRITE_COLS[table];
+  if (!allowed || Object.keys(data).some((key) => !allowed.includes(key))) {
+    throw new Error('Unknown resource field');
+  }
+}
+
 function insertOne(table, data) {
+  validateWriteColumns(table, data);
   const database = getWrappedDb();
   const insertColumns = Object.keys(data);
   const placeholders = insertColumns.map(() => '?').join(',');
@@ -168,17 +185,24 @@ function insertOne(table, data) {
     if (typeof data[columnName] === 'boolean') return data[columnName] ? 1 : 0;
     return data[columnName];
   });
-  const result = database
-    .prepare(`INSERT INTO ${table} (${insertColumns.join(',')}) VALUES (${placeholders})`)
-    .run(...insertValues);
+  const sql = insertColumns.length
+    ? `INSERT INTO ${table} (${insertColumns.join(',')}) VALUES (${placeholders})`
+    : `INSERT INTO ${table} DEFAULT VALUES`;
+  const result = database.prepare(sql).run(...insertValues);
   return getOne(table, result.lastInsertRowid);
 }
 
 function updateOne(table, id, data, replace = false) {
+  validateWriteColumns(table, data);
   const database = getWrappedDb();
   const existing = getOne(table, id);
   if (!existing) return null;
-  const merged = replace ? { ...data, id } : { ...existing, ...data, id };
+  const defaults = Object.fromEntries(
+    WRITE_COLS[table]
+      .filter((key) => key !== 'id')
+      .map((key) => [key, key === 'completed' ? false : null]),
+  );
+  const merged = replace ? { ...defaults, ...data, id } : { ...existing, ...data, id };
   const updateColumns = Object.keys(merged).filter((columnName) => columnName !== 'id');
   const setClauses = updateColumns.map((columnName) => `${columnName} = ?`).join(', ');
   const updateValues = updateColumns.map((columnName) => {
@@ -197,19 +221,29 @@ const CASCADE_MAP = {
   albums: { key: 'albumId', children: ['photos'] },
 };
 
+function deleteTree(database, table, id) {
+  const cascade = CASCADE_MAP[table];
+  if (cascade) {
+    for (const child of cascade.children) {
+      const rows = database.prepare(`SELECT id FROM ${child} WHERE ${cascade.key} = ?`).all(id);
+      for (const row of rows) deleteTree(database, child, row.id);
+    }
+  }
+  database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+}
+
 function deleteOne(table, id) {
   const database = getWrappedDb();
   const existing = getOne(table, id);
   if (!existing) return null;
-
-  const cascade = CASCADE_MAP[table];
-  if (cascade) {
-    for (const child of cascade.children) {
-      database.prepare(`DELETE FROM ${child} WHERE ${cascade.key} = ?`).run(id);
-    }
+  database.exec('SAVEPOINT delete_resource');
+  try {
+    deleteTree(database, table, id);
+    database.exec('RELEASE delete_resource');
+  } catch (err) {
+    database.exec('ROLLBACK TO delete_resource; RELEASE delete_resource');
+    throw err;
   }
-
-  database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
   return existing;
 }
 
