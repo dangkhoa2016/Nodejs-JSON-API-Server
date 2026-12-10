@@ -73,6 +73,7 @@ Nếu không được đặt, `NODE_ENV` mặc định là `development`. Trong 
 | `MAX_BODY_SIZE`        | `1048576`   | Kích thước tối đa của nội dung yêu cầu, tính bằng byte (tối thiểu 1) |
 | `DEFAULT_PAGE_SIZE`   | `10`        | Số kết quả mặc định mỗi trang khi phân trang bằng `_page` và `_limit` |
 | `ADMIN_KEY`           | _(không có)_ | Khóa chính để xác thực các yêu cầu API quản trị (token Bearer) |
+| **Cập nhật khi đang chạy** | —           | Cập nhật `RATE_LIMIT_ENABLED`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS`, `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB` hoặc `REDIS_PASSWORD` qua API quản trị để áp dụng ngay, không cần khởi động lại máy chủ |
 
 ---
 
@@ -184,7 +185,7 @@ GET /api/posts?_sort=id&_order=desc&_limit=2
 | `GET /health`                     | Trạng thái máy chủ (Redis, các bảng, cấu hình giới hạn tần suất) |
 | `GET /api/health`                 | Như trên                              |
 | `GET /api/admin/settings`         | Liệt kê toàn bộ thiết lập (cần xác thực) |
-| `PATCH /api/admin/settings/:key`  | Cập nhật giá trị thiết lập (cần xác thực) |
+| `PATCH /api/admin/settings/:key`  | Cập nhật giá trị thiết lập. Các thay đổi về giới hạn tần suất và Redis có **hiệu lực ngay** khi máy chủ đang chạy (cần xác thực) |
 | `POST /api/admin/reset-database`  | Xóa dữ liệu trong các bảng và nạp lại từ JSONPlaceholder (cần xác thực) |
 
 <a id="admin-api"></a>
@@ -211,6 +212,8 @@ curl -X POST http://localhost:3000/api/admin/reset-database \
 ```
 
 `ADMIN_KEY` được băm bằng **argon2** trước khi lưu. Khi cập nhật mật khẩu qua `PATCH /api/admin/settings/ADMIN_KEY`, giá trị mới được tự động băm. Mật khẩu không bao giờ được lưu dưới dạng văn bản thuần.
+
+**Cập nhật cấu hình khi đang chạy**: Khi cập nhật cấu hình giới hạn tần suất (`RATE_LIMIT_ENABLED`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS`) hoặc cấu hình kết nối Redis (`REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, `REDIS_PASSWORD`, `REDIS_URL`), máy chủ áp dụng thay đổi tức thời qua lớp `RuntimeConfig` mà không cần khởi động lại. Thay đổi giới hạn tần suất gọi `rateLimiter.updateConfig()` để cập nhật hành vi middleware ngay; cấu hình Redis kích hoạt kết nối lại an toàn qua `Redis.reconnect()`.
 
 Kết quả xác minh Argon2 được **lưu đệm trong bộ nhớ trong 5 giây** cho mỗi token để tránh băm lặp lại khi có các yêu cầu quản trị liên tiếp. Khi có lỗi, kết quả cũng được lưu đệm là không hợp lệ, nhằm ngăn rò rỉ qua thời gian phản hồi hoặc thông báo lỗi.
 
@@ -287,6 +290,7 @@ json-api-server/
 │   ├── config/
 │   │   ├── index.js              # Centralized config — auto-loads dotenv via load-env.js, exports camelCase
 │   │   ├── load-env.js           # Shared dotenv loader — auto-run on require, skips in production
+│   │   ├── runtime-config.js     # Thread-safe in-memory config overrides for runtime updates (rate-limit, Redis)
 │   │   └── setting-defs.js       # Setting definitions for 14 env vars (NODE_ENV, PORT, ADMIN_KEY, etc.)
 │   ├── db/
 │   │   ├── index.js              # SQLite layer (node:sqlite) — CRUD operations (reads config)
@@ -304,7 +308,7 @@ json-api-server/
 │   │   └── license.md            # Flaticon license file
 │   └── server/
 │       ├── index.js              # HTTP server, graceful shutdown, startup orchestration
-│       └── route.js              # Route parser, request handlers, admin auth, favicon
+│       └── route.js              # Route parser, request handlers, admin auth, favicon, runtime config updates
 ├── tests/
 │   ├── config/
 │   │   ├── config.test.js           # Config defaults and env var branches (9)
@@ -315,15 +319,15 @@ json-api-server/
 │   │   ├── seed.test.js             # Seed with real DB + mocked deps, JSONPlaceholder fetch (5)
 │   │   └── sql-logger.test.js       # SQL query logger wrapping (5)
 │   ├── middleware/
-│   │   └── rate-limiter.test.js     # In-memory, Redis, circuit breaker, proxy IPs (54)
+│   │   └── rate-limiter.test.js     # In-memory, Redis, circuit breaker, proxy IPs, updateConfig (57)
 │   ├── redis/
-│   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options, eval method (27)
+│   │   └── redis.test.js            # RESP protocol encoding/parsing, constructor options, eval, reconnect (33)
 │   ├── server/
 │   │   ├── coverage-printlog.test.js # Printlog and server export V8 coverage (4)
 │   │   ├── graceful-shutdown.test.js # SIGINT/SIGTERM handler coverage (1)
 │   │   ├── index.test.js            # Server request handler, admin auth, graceful shutdown (13)
-│   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite (77)
-│   │   └── route.test.js            # Route parsing, favicon, health, admin auth cache (14)
+│   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite, runtime PATCH (81)
+│   │   └── route.test.js            # Route parsing, favicon, health, admin auth cache, runtime config (18)
 │   ├── README.md                    # Testing documentation
 │   └── helpers/
 │       ├── coverage.js              # Test-coverage utilities (save/restore/setEnv/clearCjs/configMockFactory)
@@ -412,7 +416,7 @@ Tập lệnh chạy các truy vấn để kiểm tra số dòng, metadata cột,
 <a id="testing"></a>
 ## Kiểm thử
 
-Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **233 bài kiểm thử trong 14 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
+Sử dụng **vitest** với **đo độ bao phủ gốc của V8**. **250 bài kiểm thử trong 14 tệp** bao quát toàn bộ hệ thống, từ kiểm thử tích hợp (máy chủ HTTP thật và SQLite) đến kiểm thử đơn vị cho từng mô-đun.
 
 ```bash
 npm test              # Run all tests once
@@ -430,6 +434,7 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 - **Giao thức RESP thuần** — trình khách Redis trong `src/redis/index.js` triển khai giao thức tuần tự hóa Redis trên socket TCP thô mà không dùng thư viện bên thứ ba. Hỗ trợ xác thực mật khẩu bằng `AUTH` và chuỗi kết nối `REDIS_URL`.
 - **Cấu hình tập trung** — tất cả biến môi trường được đọc trong `src/config/index.js` và xuất dưới dạng camelCase (`port`, `dbPath`, `redisOpts`, `rateLimitMax`, `dbDebugSql`, `sensitiveKeys`, v.v.) để dùng trong toàn bộ mã nguồn.
 - **Bộ giới hạn tần suất** — \`src/middleware/rate-limiter.js\` có cơ chế ngắt mạch khi Redis gặp lỗi, nhận diện IP qua proxy tin cậy theo CIDR, tăng dần thời gian chặn (5 phút → 20 phút → 1 giờ), dùng tập lệnh Redis Lua nguyên tử và cơ chế dự phòng trong bộ nhớ loại bỏ theo LRU. \`createRateLimiter()\` nhận trực tiếp các tùy chọn thay vì đọc cấu hình khi cần.
+- **Cấu hình khi đang chạy** — Cập nhật cấu hình giới hạn tần suất hoặc Redis qua API quản trị để áp dụng thay đổi tức thời bằng `RuntimeConfig` (ghi đè trong bộ nhớ), không cần khởi động lại máy chủ. Giới hạn tần suất được cập nhật ngay bằng `rateLimiter.updateConfig()`; Redis kết nối lại bằng `Redis.reconnect()`.
 - **Tập lệnh dữ liệu mẫu dễ kiểm thử**: `src/db/seed.js` nhận cả `database` lẫn `fetch` qua dependency injection, cho phép kiểm thử đơn vị đầy đủ mà không cần mock `require()`.
 - **Ghi nhật ký truy vấn SQL** — `src/db/sql-logger.js` xuất các bộ bọc Proxy `wrapDb` và `wrapStmt` để ghi lại các lệnh gọi `exec`, `prepare`, `run`, `get` và `all` vào stderr. `src/db/index.js` sử dụng chúng qua `getWrappedDb()` khi `DEBUG_SQL=true`.
 - **Hỗ trợ nhiều môi trường** — `src/config/index.js` gọi `src/config/load-env.js` ở cấp mô-đun để nạp lần lượt các tệp dotenv theo thứ tự ưu tiên với `override: false`. Các giá trị có sẵn trong `process.env` và tệp đứng trước được ưu tiên hơn tệp sau. Các thành phần (máy chủ, migrate và seed) chỉ cần gọi `src/config/index.js` để nhận đúng giá trị. Trong môi trường production, dotenv bị bỏ qua hoàn toàn; biến môi trường phải do môi trường triển khai cung cấp.
@@ -449,4 +454,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 Dự án này sử dụng hình ảnh từ Flaticon:
 * [Bộ nhãn dán về tính bền vững](https://www.flaticon.com/free-stickers/sustainability) do [Manuel Viveros - Flaticon](https://www.flaticon.com/authors/manuel-viveros?type=sticker) tạo
 
-<!-- Bản dịch của phiên bản tiếng Anh 5e4a813a6674. -->
+<!-- Bản dịch của phiên bản tiếng Anh 514cd9707086. -->
