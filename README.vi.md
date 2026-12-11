@@ -347,6 +347,9 @@ json-api-server/
 │   ├── posts.sh                 # Posts endpoints
 │   ├── todos.sh                 # Todos endpoints
 │   └── users.sh                 # Users endpoints
+├── manual-test-coverage/
+│   ├── README.md                    # Coverage verification documentation
+│   └── verify-commit-coverage.sh    # Coverage verification script
 ├── storage/                     # SQLite database files (auto-created)
 ├── temp/                        # Temporary files (gitignored)
 ├── .env                         # Base configuration (tried first in development — highest priority)
@@ -463,4 +466,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 Dự án này sử dụng hình ảnh từ Flaticon:
 * [Bộ nhãn dán về tính bền vững](https://www.flaticon.com/free-stickers/sustainability) do [Manuel Viveros - Flaticon](https://www.flaticon.com/authors/manuel-viveros?type=sticker) tạo
 
-<!-- Bản dịch của phiên bản tiếng Anh 1609b23759f4. -->
+<!-- Bản dịch của phiên bản tiếng Anh ccb7db02e49a. -->
