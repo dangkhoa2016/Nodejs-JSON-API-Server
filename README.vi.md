@@ -336,8 +336,17 @@ json-api-server/
 │       └── seed.js                  # Standalone script to create & seed temp DB
 │   └── seed-settings-coverage.test.js  # Seed-settings.js V8 coverage (4)
 ├── manual/
+│   ├── admin.sh                 # Admin panel curl commands
+│   ├── albums.sh                # Albums endpoints
+│   ├── comments.sh              # Comments endpoints
 │   ├── curl.sh                  # Quick curl commands
-│   └── inspect-queries.sql      # SQL queries for database inspection
+│   ├── health.sh                # Health endpoint
+│   ├── inspect-queries.sql      # SQL queries for database inspection
+│   ├── inspect.sh               # Database inspection script
+│   ├── photos.sh                # Photos endpoints
+│   ├── posts.sh                 # Posts endpoints
+│   ├── todos.sh                 # Todos endpoints
+│   └── users.sh                 # Users endpoints
 ├── storage/                     # SQLite database files (auto-created)
 ├── temp/                        # Temporary files (gitignored)
 ├── .env                         # Base configuration (tried first in development — highest priority)
@@ -454,4 +463,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 Dự án này sử dụng hình ảnh từ Flaticon:
 * [Bộ nhãn dán về tính bền vững](https://www.flaticon.com/free-stickers/sustainability) do [Manuel Viveros - Flaticon](https://www.flaticon.com/authors/manuel-viveros?type=sticker) tạo
 
-<!-- Bản dịch của phiên bản tiếng Anh 514cd9707086. -->
+<!-- Bản dịch của phiên bản tiếng Anh 1609b23759f4. -->
