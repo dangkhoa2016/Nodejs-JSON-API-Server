@@ -1,12 +1,23 @@
 'use strict';
 
-const { maxBodySize, adminKey, sensitiveKeys } = require('../config');
+const {
+  maxBodySize,
+  adminKey,
+  adminAuthHeader = 'Authorization',
+  sensitiveKeys,
+} = require('../config');
 const argon2 = require('argon2');
 const db = require('../db');
 const { WRITE_COLS } = require('../db/resource-fields');
 const { seed } = require('../db/seed');
 const { SETTING_DEFS } = require('../db/seed-settings');
 const { runtimeConfig } = require('../config/runtime-config');
+
+const authHeader = adminAuthHeader.toLowerCase();
+const corsHeaders =
+  authHeader === 'authorization'
+    ? 'Content-Type, Authorization'
+    : 'Content-Type, Authorization, ' + adminAuthHeader;
 
 const PUBLIC_TABLES = ['users', 'posts', 'comments', 'albums', 'photos', 'todos'];
 
@@ -17,7 +28,7 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
       'Content-Type': 'application/json; charset=utf-8',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Headers': corsHeaders,
       'X-Powered-By': 'json-api-server/1.0',
     });
     res.end(body);
@@ -270,10 +281,14 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
 
   async function checkAdminAuth(req) {
     if (!adminKey) return false;
-    const auth = req.headers['authorization'] || '';
-    const match = auth.match(/^Bearer\s+(.+)$/i);
-    if (match) {
-      const token = match[1];
+    const auth = req.headers[authHeader] || '';
+    const token =
+      typeof auth !== 'string'
+        ? ''
+        : authHeader === 'authorization'
+          ? auth.match(/^Bearer\s+(.+)$/i)?.[1]
+          : auth;
+    if (token) {
       const cached = getCachedAuth(token);
       if (cached !== undefined) return cached;
       try {
@@ -515,7 +530,7 @@ module.exports = function createRouter(rateLimiter, faviconIco, faviconPng, redi
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Headers': corsHeaders,
       });
       return res.end();
     } else if (pathname === '/health' || pathname === '/api/health') {

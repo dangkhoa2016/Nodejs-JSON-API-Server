@@ -188,3 +188,42 @@ describe('config.js', () => {
     restore(s);
   });
 });
+
+describe('portable admin header config', () => {
+  it.each([
+    ['', 'Authorization'],
+    ['X-Auth-Token', 'X-Auth-Token'],
+    ['Master-Admin-Token', 'Master-Admin-Token'],
+  ])('loads %s', (value, expected) => {
+    const saved = save('HEADER_ADMIN_AUTHENTICATION');
+    try {
+      process.env.HEADER_ADMIN_AUTHENTICATION = value;
+      mockLoadEnv();
+      expect(_require('../../src/config/index.js').adminAuthHeader).toBe(expected);
+    } finally {
+      restore(saved);
+      mockLoadEnv();
+    }
+  });
+  it.each([
+    'Bad Header',
+    'X-Token\n',
+    'Host',
+    'Cookie',
+    'Content-Type',
+    'Sec-Token',
+    'X-Forwarded-For',
+  ])('rejects %j', (value) => {
+    const saved = save('HEADER_ADMIN_AUTHENTICATION');
+    try {
+      process.env.HEADER_ADMIN_AUTHENTICATION = value;
+      mockLoadEnv();
+      expect(() => _require('../../src/config/index.js')).toThrow(
+        'Invalid HEADER_ADMIN_AUTHENTICATION',
+      );
+    } finally {
+      restore(saved);
+      mockLoadEnv();
+    }
+  });
+});

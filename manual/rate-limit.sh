@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+admin_auth_header() {
+  local name=${HEADER_ADMIN_AUTHENTICATION:-Authorization}
+  if [[ "${name,,}" == authorization ]]; then printf "%s: Bearer %s" "$name" "$1"; else printf "%s: %s" "$name" "$1"; fi
+}
 # Run against a dedicated, freshly started local test instance only.
 set -euo pipefail
 BASE_URL=${BASE_URL:-http://127.0.0.1:3000}
@@ -54,7 +58,7 @@ if [[ "$MODE" == runtime ]]; then
   update_setting() {
     local key=$1 value=$2 payload
     payload=$(jq -nc --arg v "$value" '{value:$v}')
-    status=$(curl --noproxy '*' --silent --show-error --max-time 10 -X "$update_method" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$payload" -o "$tmp/body" -w '%{http_code}' "$BASE_URL/api/admin/settings/$key") || fail 'Setting update transport failed'
+    status=$(curl --noproxy '*' --silent --show-error --max-time 10 -X "$update_method" -H "$(admin_auth_header "$token")" -H 'Content-Type: application/json' -d "$payload" -o "$tmp/body" -w '%{http_code}' "$BASE_URL/api/admin/settings/$key") || fail 'Setting update transport failed'
     expect "$status" 200 "update $key"
   }
   update_setting "$max_key" "$MAX_REQUESTS"

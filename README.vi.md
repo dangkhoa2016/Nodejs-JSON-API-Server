@@ -35,6 +35,72 @@ npm start          # start server
 npm run dev
 ```
 
+## Docker
+
+<a id="build"></a>
+### Tạo image
+
+```bash
+docker build -t json-api-server .
+```
+
+<a id="run"></a>
+### Chạy
+
+```bash
+docker run -d -p 3000:3000 -v ./storage:/app/storage --name json-api-server json-api-server
+```
+
+Entrypoint tự động chạy `npm run db:setup` (migrate và nạp dữ liệu mẫu) khi container khởi động.
+
+<a id="environment-variables"></a>
+### Biến môi trường
+
+```bash
+docker run -d -p 3000:3000 \
+  -e PORT=3000 \
+  -e ADMIN_KEY=my-secret-key \
+  -e REDIS_HOST=redis \
+  -v ./storage:/app/storage \
+  --name json-api-server json-api-server
+```
+
+<a id="notes"></a>
+### Lưu ý
+
+- Container chạy bằng người dùng `app` không có quyền root.
+- Các tệp cơ sở dữ liệu được lưu bền vững trong `/app/storage` (khai báo dưới dạng `VOLUME`).
+- Mặc định đặt `NODE_ENV=production`. Do dotenv **bị bỏ qua**, mọi cấu hình phải được cung cấp qua biến môi trường (xem bên dưới).
+- Các tệp `.env` và `.env.*` bị **loại trừ** bởi `.dockerignore` và **không được sao chép** vào image.
+- Entrypoint chạy `npm run db:setup` khi container khởi động.
+
+<a id="environment-configuration"></a>
+### Cấu hình môi trường
+
+Container chạy với `NODE_ENV=production`. Trong chế độ này, `src/config/load-env.js` **bỏ qua hoàn toàn dotenv**. Vì `.dockerignore` cũng loại trừ tất cả tệp `.env*`, bạn **phải** truyền cấu hình qua biến môi trường Docker.
+
+**Khuyến nghị**: truyền rõ từng biến:
+
+```bash
+docker run -d -p 3000:3000 \
+  -e PORT=3000 \
+  -e ADMIN_KEY=my-secret-key \
+  -e REDIS_HOST=redis \
+  -e SEED_API_BASE_URL=https://jsonplaceholder.typicode.com \
+  -v ./storage:/app/storage \
+  --name json-api-server json-api-server
+```
+
+**Cách khác — gắn tệp môi trường** (chỉ hoạt động với `NODE_ENV=production-local`):
+
+```bash
+docker run -d -p 3000:3000 \
+  -e NODE_ENV=production-local \
+  -v ./.env.prod:/app/.env.prod \
+  -v ./storage:/app/storage \
+  --name json-api-server json-api-server
+```
+
 > **Lưu ý:** Node 22 có thể cảnh báo rằng `node:sqlite` đang thử nghiệm. Cảnh báo này không ảnh hưởng đến việc sử dụng.
 
 ---
@@ -343,6 +409,7 @@ json-api-server/
 │   ├── health.sh                # Health endpoint
 │   ├── inspect-queries.sql      # SQL queries for database inspection
 │   ├── inspect.sh               # Database inspection script
+│   ├── inspect-docker-data.sh   # Docker data inspection script
 │   ├── photos.sh                # Photos endpoints
 │   ├── posts.sh                 # Posts endpoints
 │   ├── todos.sh                 # Todos endpoints
@@ -350,6 +417,9 @@ json-api-server/
 ├── manual-test-coverage/
 │   ├── README.md                    # Coverage verification documentation
 │   └── verify-commit-coverage.sh    # Coverage verification script
+├── Dockerfile                   # Docker image definition
+├── docker-entrypoint.sh         # Container entrypoint script
+├── .dockerignore                # Docker ignore rules
 ├── storage/                     # SQLite database files (auto-created)
 ├── temp/                        # Temporary files (gitignored)
 ├── .env                         # Base configuration (tried first in development — highest priority)
@@ -466,4 +536,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 Dự án này sử dụng hình ảnh từ Flaticon:
 * [Bộ nhãn dán về tính bền vững](https://www.flaticon.com/free-stickers/sustainability) do [Manuel Viveros - Flaticon](https://www.flaticon.com/authors/manuel-viveros?type=sticker) tạo
 
-<!-- Bản dịch của phiên bản tiếng Anh ccb7db02e49a. -->
+<!-- Bản dịch của phiên bản tiếng Anh b45c02c8b872. -->

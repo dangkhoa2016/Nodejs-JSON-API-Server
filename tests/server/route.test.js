@@ -1307,3 +1307,77 @@ describe('route.js', () => {
     restore(s);
   });
 });
+
+describe('custom admin authentication header', () => {
+  it.each(['X-Auth-Token', 'Master-Admin-Token'])(
+    'requires raw token via %s and updates CORS',
+    async (header) => {
+      const keys = [
+        '../../src/config/index.js',
+        '../../src/db/index.js',
+        '../../src/server/route.js',
+      ];
+      const entries = keys.map((key) => {
+        const resolved = _require.resolve(key);
+        return [resolved, _require.cache[resolved]];
+      });
+      const saved = save('ADMIN_KEY');
+      process.env.ADMIN_KEY = 'test-key';
+      const verify = vi
+        .spyOn(_require('argon2'), 'verify')
+        .mockImplementation(async (_hash, token) => token === 'test-key');
+      const config = { ...configMockFactory(), adminAuthHeader: header };
+      const mockDb = mkDb({
+        getWrappedDb: () => ({ prepare: () => ({ get: () => ({ value: 'fixture-hash' }) }) }),
+        listAll: () => [{ key: 'PUBLIC_SETTING', value: 'fixture' }],
+      });
+      try {
+        for (const [resolved] of entries) delete _require.cache[resolved];
+        for (const [index, exports] of [config, mockDb].entries()) {
+          const [resolved] = entries[index];
+          _require.cache[resolved] = { exports, id: resolved, filename: resolved, loaded: true };
+        }
+        const createRouter = _require('../../src/server/route.js');
+        const { requestHandler } = createRouter(
+          (_req, _res, next) => next(),
+          Buffer.alloc(0),
+          Buffer.alloc(0),
+          { connected: false },
+        );
+        for (const [headers, status] of [
+          [{}, 401],
+          [{ authorization: 'Bearer test-key' }, 401],
+          [{ [header.toLowerCase()]: '', authorization: 'Bearer test-key' }, 401],
+          [{ [header.toLowerCase()]: 'wrong', authorization: 'Bearer test-key' }, 401],
+          [{ [header.toLowerCase()]: 'Bearer test-key' }, 401],
+          [{ [header.toLowerCase()]: 'test-key', authorization: 'Bearer gateway-token' }, 200],
+          [{ [header.toLowerCase()]: ['test-key', 'other'] }, 401],
+        ]) {
+          const res = mkRes();
+          await requestHandler(mkReq('/api/admin/settings', 'GET', headers), res);
+          expect(res.writeHead).toHaveBeenCalledWith(
+            status,
+            expect.objectContaining({
+              'Access-Control-Allow-Headers': 'Content-Type, Authorization, ' + header,
+            }),
+          );
+        }
+        const options = mkRes();
+        await requestHandler(mkReq('/api/admin/settings', 'OPTIONS'), options);
+        expect(options.writeHead).toHaveBeenCalledWith(
+          204,
+          expect.objectContaining({
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization, ' + header,
+          }),
+        );
+      } finally {
+        verify.mockRestore();
+        for (const [resolved, cached] of entries) {
+          if (cached) _require.cache[resolved] = cached;
+          else delete _require.cache[resolved];
+        }
+        restore(saved);
+      }
+    },
+  );
+});

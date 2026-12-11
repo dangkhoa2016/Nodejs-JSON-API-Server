@@ -37,6 +37,17 @@ const DEFAULT_PAGE_SIZE = Math.max(1, parseInt(process.env.DEFAULT_PAGE_SIZE || 
 const MAX_PAGE_SIZE = Math.max(1, parseInt(process.env.MAX_PAGE_SIZE || '100', 10) || 100);
 /* v8 ignore stop */
 
+const ADMIN_AUTH_HEADER = process.env.HEADER_ADMIN_AUTHENTICATION || 'Authorization';
+if (
+  !/^[A-Za-z]/.test(ADMIN_AUTH_HEADER) ||
+  /[^A-Za-z0-9-]/.test(ADMIN_AUTH_HEADER) ||
+  /^(?:accept|accept-encoding|access-control-.*|connection|content-.*|cookie|host|origin|referer|sec-.*|proxy-.*|transfer-encoding|upgrade|user-agent|te|trailer|expect|date|dnt|keep-alive|via|set-cookie|range|x-http-method-override|x-http-method|x-method-override|x-forwarded-.*|forwarded|x-real-ip)$/i.test(
+    ADMIN_AUTH_HEADER,
+  )
+) {
+  throw new Error('Invalid HEADER_ADMIN_AUTHENTICATION');
+}
+
 const SENSITIVE_KEYS = ['REDIS_PASSWORD', 'REDIS_URL', 'ADMIN_KEY'];
 
 const { runtimeConfig } = require('./runtime-config');
@@ -60,5 +71,6 @@ module.exports = {
   defaultPageSize: DEFAULT_PAGE_SIZE,
   maxPageSize: MAX_PAGE_SIZE,
   adminKey: ADMIN_KEY,
+  adminAuthHeader: ADMIN_AUTH_HEADER,
   sensitiveKeys: SENSITIVE_KEYS,
 };
