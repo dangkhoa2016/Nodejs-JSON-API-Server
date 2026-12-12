@@ -33,7 +33,7 @@
   "license": "MIT",
   "devDependencies": {
     "@vitest/coverage-v8": "^4.1.9",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "vitest": "^4.1.9"
   },
   "dependencies": {
