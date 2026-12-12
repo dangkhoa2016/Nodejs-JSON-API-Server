@@ -1,12 +1,50 @@
-# json-api-server
+# Node.js JSON API Server
+
+[![Nodejs 22.x](https://img.shields.io/badge/Nodejs-22.x-339933?style=flat&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Nodejs 24.x](https://img.shields.io/badge/Nodejs-24.x-339933?style=flat&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Nodejs 26.x](https://img.shields.io/badge/Nodejs-26.x-339933?style=flat&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![CI](https://github.com/dangkhoa2016/Nodejs-JSON-API-Server/actions/workflows/test.yml/badge.svg)](https://github.com/dangkhoa2016/Nodejs-JSON-API-Server/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > 🌐 Language / Ngôn ngữ: [English](README.md) | **Tiếng Việt**
 
 Một REST API tương thích JSONPlaceholder, được xây dựng chủ yếu bằng **Node.js built-ins** — dependency runtime duy nhất là `argon2` dùng để băm mật khẩu admin. Dùng `node:sqlite` để lưu trữ và một Redis client tự xây dựng trên giao thức RESP qua TCP sockets.
 
+## Bắt đầu nhanh
+
+Yêu cầu Node.js từ 22.13.0 và Yarn Classic 1.x. Redis là tùy chọn. Khi không có Redis, giới hạn tần suất dùng bộ nhớ cục bộ.
+
+```bash
+git clone https://github.com/dangkhoa2016/Nodejs-JSON-API-Server.git
+cd Nodejs-JSON-API-Server
+yarn install --frozen-lockfile
+yarn db:setup
+yarn start
+```
+
+`db:setup` tạo bảng SQLite, nạp cài đặt và lấy dữ liệu mẫu qua mạng từ JSONPlaceholder.
+
+Mở terminal thứ hai để kiểm tra máy chủ hoặc lấy danh sách bài viết.
+
+```bash
+curl -fsS http://localhost:3000/health
+curl -fsS 'http://localhost:3000/api/posts?_page=1&_limit=3'
+```
+
+## Điểm nổi bật
+
+- **Zero-framework, dependency tối thiểu** — Chỉ **1 dependency production** (`argon2`). HTTP, SQLite, networking — tất cả đều dùng built-ins của Node.js. Không Express, không ORM, không Redis driver.
+- **Redis client tự xây dựng** — Một Redis client hoàn chỉnh triển khai **giao thức RESP** qua TCP sockets. Hỗ trợ `AUTH`, `SELECT`, `EVAL` (Lua script), chuỗi kết nối URL, và tự động kết nối lại — tất cả trong ~200 dòng.
+- **Giới hạn tốc độ đa tầng** — Redis (Lua nguyên tử), fallback sang in-memory (LRU, 10k mục). Tích hợp circuit breaker (3 lỗi → mở 30s), trích xuất IP proxy dựa trên CIDR, và thời gian chặn tăng dần (5 ph → 20 ph → 1 giờ).
+- **Docker tối ưu cho production** — Multi-stage build, **user không phải root**, tự động thiết lập DB khi khởi động, file `.env` bị loại trừ. Dotenv bị bỏ qua trong production — mọi cấu hình đều qua biến môi trường.
+- **Cấu hình runtime** — Cập nhật cài đặt rate-limit và Redis qua admin API **mà không cần khởi động lại**. Thay đổi có hiệu lực ngay lập tức qua ghi đè trong bộ nhớ.
+- **Bảo mật Argon2** — Mật khẩu admin được băm bằng argon2, kết quả được lưu cache với TTL 5 giây và LRU 1k mục. Ngăn chặn SQL injection qua danh sách trắng cột và thoát LIKE. Giới hạn kích thước body ở 1 MB.
+- **Dev server với file watching tích hợp** — `npm run dev` dùng cờ `--watch` gốc của Node. Không cần Nodemon, chokidar, hay bất kỳ dependency thêm nào.
+- **Tài liệu song ngữ** — Đầy đủ tài liệu bằng **tiếng Anh và tiếng Việt** cho README, hướng dẫn kiểm thử và kiến trúc kỹ thuật.
+
 ## Công nghệ sử dụng
 
-- **Node.js >= 22** — runtime với `node:sqlite`, `node:http`, `node:net` tích hợp sẵn
+- **Node.js 22.13.0+** — runtime với `node:sqlite`, `node:http`, `node:net` tích hợp sẵn
 - **node:sqlite** — cơ sở dữ liệu SQLite (tích hợp sẵn)
 - **node:http** — HTTP server (tích hợp sẵn, không dùng Express/Fastify)
 - **node:net** — TCP sockets cho Redis client RESP tự xây dựng (tích hợp sẵn)
@@ -15,123 +53,41 @@ Một REST API tương thích JSONPlaceholder, được xây dựng chủ yếu 
 - **dotenv** — tải file môi trường (chỉ là dev dependency, bỏ qua trong production)
 - **vitest** — trình chạy kiểm thử với vùng phủ V8 gốc (dev dependency)
 
-## Yêu cầu
-
-- **Node.js >= 22** (dùng `node:sqlite` tích hợp sẵn)
-- **Redis** (không bắt buộc — giới hạn tốc độ fallback về in-memory nếu không có)
-
-## Bắt đầu nhanh
-
-```bash
-git clone <repo-url>
-cd json-api-server
-
-npm run db:setup   # tạo bảng + dữ liệu mẫu (cần chạy trước lần đầu)
-npm start          # khởi động server
-# hoặc với file watching cho phát triển:
-npm run dev
-```
-
 ## Docker
 
-### Build
+### Tải image từ GHCR
+
+```bash
+IMAGE=ghcr.io/dangkhoa2016/nodejs-json-api-server:latest
+docker pull "$IMAGE"
+```
+
+Workflow xuất bản image cho Linux AMD64 và ARM64 khi `Test` qua kiểm thử trên `main`. Dùng tag `latest-<SHA ngắn>` để triển khai một commit cụ thể. Chủ repository cần đặt package ở chế độ công khai sau lần xuất bản đầu tiên để cộng đồng có thể tải image.
+
+### Build từ mã nguồn
 
 ```bash
 docker build -t json-api-server .
+IMAGE=json-api-server
 ```
 
-### Chạy
+### Chạy container
 
 ```bash
-docker run -d -p 3000:3000 -v ./storage:/app/storage --name json-api-server json-api-server
+docker run -d --name json-api-server \
+  -p 127.0.0.1:3000:3000 \
+  -v json-api-node-data:/app/storage \
+  "$IMAGE"
+curl -fsS --retry 15 --retry-connrefused http://localhost:3000/health
 ```
 
-Entrypoint tự động chạy `npm run db:setup` (migrate + seed) khi container khởi động.
+Entrypoint tạo cơ sở dữ liệu và seed cấu hình cục bộ theo mặc định, không gọi nguồn dữ liệu mẫu. Thêm `-e SEED_DATA_ON_STARTUP=true` trước tên image để nạp dữ liệu mẫu. Volume lưu SQLite qua các lần tạo lại container. Image chạy bằng người dùng `app` và đọc cấu hình từ biến môi trường.
 
-### Biến môi trường
-
-```bash
-docker run -d -p 3000:3000 \
-  -e PORT=3000 \
-  -e ADMIN_KEY=my-secret-key \
-  -e REDIS_HOST=redis \
-  -v ./storage:/app/storage \
-  --name json-api-server json-api-server
-```
-
-### Ghi chú
-
-- Container chạy với user `app` (không phải root).
-- File database được lưu trong `/app/storage` (khai báo là `VOLUME`).
-- `NODE_ENV=production` được đặt mặc định — dotenv **bị bỏ qua**, do đó mọi cấu hình phải được truyền qua biến môi trường (xem bên dưới).
-- File `.env` và `.env.*` bị loại trừ bởi `.dockerignore` và **không được copy** vào image.
-- Entrypoint chạy `npm run db:setup` khi container khởi động.
-
-### Cấu hình môi trường
-
-Container chạy với `NODE_ENV=production`, khi đó `src/config/load-env.js` **bỏ qua hoàn toàn dotenv**. Kết hợp với `.dockerignore` loại trừ mọi file `.env*`, bạn **bắt buộc** phải truyền cấu hình qua biến môi trường Docker.
-
-**Khuyến nghị**: truyền biến trực tiếp:
-
-```bash
-docker run -d -p 3000:3000 \
-  -e PORT=3000 \
-  -e ADMIN_KEY=my-secret-key \
-  -e REDIS_HOST=redis \
-  -e SEED_API_BASE_URL=https://jsonplaceholder.typicode.com \
-  -v ./storage:/app/storage \
-  --name json-api-server json-api-server
-```
-
-**Cách khác — mount file env** (chỉ hoạt động với `NODE_ENV=production-local`):
-
-```bash
-docker run -d -p 3000:3000 \
-  -e NODE_ENV=production-local \
-  -v ./.env.prod:/app/.env.prod \
-  -v ./storage:/app/storage \
-  --name json-api-server json-api-server
-```
-
-> **Lưu ý:** Node 22 có thể hiển thị cảnh báo rằng `node:sqlite` đang ở giai đoạn thử nghiệm. Điều này vô hại.
-
----
+Để cấu hình khóa quản trị hoặc Redis, sao chép `.env.prod.example` thành `.env.prod`, điền các giá trị cần dùng và thêm `--env-file .env.prod` trước tên image.
 
 ## Cấu hình
 
-File môi trường được tải bởi `src/config/load-env.js` (tự động chạy qua `src/config/index.js`). Tất cả file hiện có trong chuỗi đều được tải với `override: false` — giá trị `process.env` và file trước có quyền cao hơn file sau. Biến môi trường hệ thống luôn có quyền cao nhất (ví dụ: `PORT=5000 npm start`).
-
-`NODE_ENV` mặc định là `development` nếu không được đặt. Trong môi trường **production**, `dotenv` **hoàn toàn bị bỏ qua** — hãy đặt biến môi trường thông qua môi trường triển khai của bạn (systemd, Docker, Kubernetes, v.v.).
-
-| NODE_ENV            | dotenv | Chuỗi fallback (thử theo thứ tự) |
-|---------------------|--------|-----------------------------------|
-| `development`       | ✅     | `.env` ← `.env.dev` ← `.env.development` |
-| `production-local`  | ✅     | `.env.prod` ← `.env.production` |
-| `test`              | ✅     | `.env.test` |
-| `production`        | ❌ bỏ qua | _(dùng biến môi trường hệ thống)_ |
-
-### Biến
-
-| Biến                   | Mặc định    | Mô tả                            |
-|------------------------|-------------|----------------------------------------|
-| `PORT`                 | `3000`      | Cổng server                            |
-| `DB_PATH`              | `./storage/data.db` | Đường dẫn file SQLite           |
-| `REDIS_URL`            | _(không)_   | URL kết nối Redis (ưu tiên cao hơn). Định dạng: `redis://user:password@host:port/db` |
-| `REDIS_HOST`           | `127.0.0.1` | Redis host                             |
-| `REDIS_PORT`           | `6379`      | Redis port                             |
-| `REDIS_DB`             | `0`         | Chỉ mục database Redis                 |
-| `REDIS_PASSWORD`       | _(không)_   | Mật khẩu Redis (cho `AUTH`)            |
-| `RATE_LIMIT_ENABLED`   | `true`      | Bật/tắt giới hạn tốc độ                |
-| `RATE_LIMIT_MAX`       | `100`       | Số request tối đa trong một khoảng thời gian |
-| `DEBUG_SQL`            | `false`     | Ghi log tất cả truy vấn SQL ra stderr (`true`/`false`) |
-| `RATE_LIMIT_WINDOW_MS` | `60000`     | Khoảng thời gian tính bằng mili giây (mặc định 1 phút) |
-| `SEED_API_BASE_URL`    | `https://jsonplaceholder.typicode.com` | URL gốc cho API dữ liệu mẫu |
-| `MAX_BODY_SIZE`        | `1048576`   | Kích thước body request tối đa tính bằng byte (tối thiểu 1) |
-| `DEFAULT_PAGE_SIZE`   | `10`        | Số kết quả mặc định mỗi trang cho phân trang `_page`/`_limit` |
-| `ADMIN_KEY`           | _(không)_   | Khóa chính để xác thực request admin API (Bearer token) |
-| **Cập nhật runtime** | —           | Patching `RATE_LIMIT_ENABLED`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS`, `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`, hoặc `REDIS_PASSWORD` qua admin API áp dụng thay đổi ngay lập tức — không cần khởi động lại server |
-
----
+Dùng [`.env.example`](.env.example) khi phát triển. `PORT` mặc định là `3000` và SQLite lưu tại `./storage/data.db`. Đặt `ADMIN_KEY` trước khi nạp cài đặt để bật API quản trị. Đặt `REDIS_URL` nếu dùng Redis. Xem [cấu hình chi tiết](docs/TECHNICAL.vi.md#cấu-hình).
 
 ## API Endpoints
 
@@ -157,19 +113,23 @@ File môi trường được tải bởi `src/config/load-env.js` (tự động 
 | `PATCH`  | `/api/:table/:id`           | Cập nhật một phần            |
 | `DELETE` | `/api/:table/:id`           | Xóa tài nguyên               |
 
+CRUD công khai hỗ trợ sáu tài nguyên mẫu. Đọc hoặc cập nhật bảng `settings` cần xác thực qua [Admin API](#admin-api).
+
 > **Xóa tầng (cascade)**: Xóa `user` sẽ xóa `posts`, `albums`, và `todos` của họ. Xóa `post` sẽ xóa `comments` của nó. Xóa `album` sẽ xóa `photos` của nó.
+
+Mọi thao tác ghi yêu cầu JSON object; trường không hợp lệ hoặc sai kiểu trả 422, body không hợp lệ trả 400, xung đột ràng buộc trả 409. PUT thay thế toàn bộ trường (trường thiếu nhận giá trị mặc định), PATCH chỉ đổi trường được gửi.
 
 ### Lọc theo query string và phân trang
 
 ```bash
 # Lọc bài viết theo userId
-GET /api/posts?userId=1
+curl -fsS 'http://localhost:3000/api/posts?userId=1'
 
 # Lọc việc cần làm theo userId và trạng thái hoàn thành
-GET /api/todos?userId=1&completed=false
+curl -fsS 'http://localhost:3000/api/todos?userId=1&completed=false'
 
 # Lọc bình luận theo postId
-GET /api/comments?postId=1
+curl -fsS 'http://localhost:3000/api/comments?postId=1'
 ```
 
 Các cột có thể lọc khác nhau theo bảng (ví dụ: `title`, `email`, `username`). Trường `completed` chấp nhận chuỗi `true`/`false`.
@@ -182,6 +142,8 @@ Các cột có thể lọc khác nhau theo bảng (ví dụ: `title`, `email`, `
 | `_limit`  | Số mục mỗi trang (mặc định: `DEFAULT_PAGE_SIZE`)| `?_page=2&_limit=5`         |
 | `_start`  | Chỉ số bắt đầu để cắt                         | `?_start=10&_end=20`        |
 | `_end`    | Chỉ số kết thúc (không bao gồm) để cắt         | `?_start=0&_end=5`          |
+
+Danh sách tài nguyên dùng `DEFAULT_PAGE_SIZE` (10) theo mặc định và bị giới hạn bởi `MAX_PAGE_SIZE` (100), kể cả truy vấn chỉ có offset. Khoảng đảo ngược trả HTTP 400. Nested route luôn áp dụng ID của tài nguyên cha.
 
 ### Tìm kiếm
 
@@ -198,13 +160,13 @@ Tìm kiếm trên các cột văn bản bằng tham số `q`. Các cột có th�
 
 ```bash
 # Tìm bài viết theo tiêu đề hoặc nội dung
-GET /api/posts?q=first
+curl -fsS 'http://localhost:3000/api/posts?q=first'
 
 # Kết hợp tìm kiếm với bộ lọc
-GET /api/posts?q=Post&userId=1
+curl -fsS 'http://localhost:3000/api/posts?q=Post&userId=1'
 
 # Tìm việc cần làm
-GET /api/todos?q=groceries
+curl -fsS 'http://localhost:3000/api/todos?q=groceries'
 ```
 
 ### Sắp xếp
@@ -216,13 +178,13 @@ GET /api/todos?q=groceries
 
 ```bash
 # Sắp xếp bài viết theo tiêu đề tăng dần
-GET /api/posts?_sort=title&_order=asc
+curl -fsS 'http://localhost:3000/api/posts?_sort=title&_order=asc'
 
 # Sắp xếp bài viết theo tiêu đề giảm dần
-GET /api/posts?_sort=title&_order=desc
+curl -fsS 'http://localhost:3000/api/posts?_sort=title&_order=desc'
 
 # Kết hợp sắp xếp với phân trang
-GET /api/posts?_sort=id&_order=desc&_limit=2
+curl -fsS 'http://localhost:3000/api/posts?_sort=id&_order=desc&_limit=2'
 ```
 
 ### Endpoint hệ thống
@@ -239,7 +201,7 @@ GET /api/posts?_sort=id&_order=desc&_limit=2
 
 ### Admin API
 
-Các endpoint admin được bảo vệ bằng xác thực Bearer token sử dụng biến môi trường `ADMIN_KEY`. Giá trị cài đặt được lưu trong bảng `settings` của database.
+Đặt `ADMIN_KEY` và nạp cài đặt trước lần sử dụng đầu tiên. API quản trị xác thực Bearer token bằng bản băm Argon2 trong bảng `settings`. Danh sách cài đặt che khóa quản trị, mật khẩu Redis và URL Redis.
 
 ```bash
 # Danh sách tất cả cài đặt
@@ -247,10 +209,10 @@ curl http://localhost:3000/api/admin/settings \
   -H "Authorization: Bearer my-secret-key"
 
 # Cập nhật cài đặt
-curl -X PATCH http://localhost:3000/api/admin/settings/NODE_ENV \
+curl -X PATCH http://localhost:3000/api/admin/settings/RATE_LIMIT_MAX \
   -H "Authorization: Bearer my-secret-key" \
   -H "Content-Type: application/json" \
-  -d '{"value": "production"}'
+  -d '{"value": "120"}'
 
 # Đặt lại database (xóa toàn bộ dữ liệu và tải lại từ JSONPlaceholder)
 curl -X POST http://localhost:3000/api/admin/reset-database \
@@ -267,16 +229,18 @@ Kết quả xác minh Argon2 được **lưu cache trong bộ nhớ 5 giây** ch
 
 ---
 
+Hai bản Node.js và Python dùng chung hợp đồng tài nguyên: JSON object đúng kiểu trường khai báo, phân trang có giới hạn, xóa cascade nhiều cấp và mã HTTP tương ứng. Cấu trúc JSON lỗi và tài liệu riêng theo framework vẫn khác nhau. Cấu hình proxy đáng tin cậy bằng `TRUSTED_PROXIES` (mảng JSON IP/CIDR); mặc định chỉ tin loopback. Request trong thời gian bị chặn không kéo dài lần chặn hiện tại.
+
 ## Response Headers
 
-Mọi response đều bao gồm header CORS và giới hạn tốc độ:
+Các phản hồi đi qua bộ giới hạn tần suất đang bật có các header dưới đây. Tuyến kiểm tra trạng thái, thông tin API, favicon và yêu cầu CORS preflight bỏ qua bước giới hạn tần suất.
 
 ```
 Access-Control-Allow-Origin: *
 X-Powered-By: json-api-server/1.0
-X-RateLimit-Limit:     100
+X-RateLimit-Limit:     100                     ← per-method: 100 (GET/HEAD), 50 (POST/PUT/PATCH), 33 (DELETE)
 X-RateLimit-Remaining: 99
-X-RateLimit-Reset:     58      ← giây cho đến khi cửa sổ reset
+X-RateLimit-Reset:     <Unix timestamp>    ← thời điểm kết thúc cửa sổ hoặc lệnh chặn, tính bằng giây
 X-RateLimit-Store:     redis   ← "redis" hoặc "memory"
 ```
 
@@ -285,7 +249,7 @@ Khi vượt quá giới hạn tốc độ, response `429 Too Many Requests` đư
 ```
 X-RateLimit-Limit:     100
 X-RateLimit-Remaining: 0
-X-RateLimit-Reset:     0
+X-RateLimit-Reset:     <Unix timestamp>    ← thời điểm kết thúc cửa sổ hoặc lệnh chặn, tính bằng giây
 X-RateLimit-Store:     redis
 Retry-After:           300
 ```
@@ -352,9 +316,9 @@ Script này chạy các truy vấn toàn diện để kiểm tra số lượng d
 | Script        | Lệnh                   | Mô tả                                           |
 |---------------|---------------------------|-------------------------------------------------------|
 | `db:migrate`  | `npm run db:migrate`      | Tạo 7 bảng (dotenv được tải bởi config.js)            |
-| `db:seed`     | `npm run db:seed`         | Lấy dữ liệu mẫu từ [JSONPlaceholder](https://jsonplaceholder.typicode.com), tự động chạy migrate + seed-settings |
+| `db:seed`     | `npm run db:seed`         | Nạp dữ liệu mẫu từ [JSONPlaceholder](https://jsonplaceholder.typicode.com) sau khi tạo bảng |
 | `db:seed-settings` | `npm run db:seed-settings` | Seed biến môi trường vào bảng `settings` (dotenv được tải bởi config.js) |
-| `db:setup`    | `npm run db:setup`        | Chạy `db:seed` + `db:seed-settings` (migrate + JSONPlaceholder + env settings) |
+| `db:setup`    | `npm run db:setup`        | Tạo bảng, nạp dữ liệu mẫu, rồi nạp cài đặt |
 | `test`        | `npm test`                | Chạy kiểm thử tích hợp vitest                         |
 | `test:coverage` | `npm run test:coverage` | Chạy kiểm thử với báo cáo vùng phủ V8                 |
 
@@ -362,15 +326,20 @@ Script này chạy các truy vấn toàn diện để kiểm tra số lượng d
 
 ## Kiểm thử
 
-Sử dụng **vitest** với **vùng phủ V8 gốc**. **250 bài kiểm thử trên 14 file** bao phủ toàn bộ stack — từ kiểm thử tích hợp (HTTP server thật + SQLite) đến kiểm thử đơn vị cho mọi module.
+Bộ kiểm thử Vitest gồm kiểm thử tích hợp qua HTTP và SQLite, cùng các bài kiểm thử đơn vị.
 
 ```bash
 npm test              # Chạy tất cả kiểm thử một lần
 npm run test:watch    # Chế độ watch
-npm run test:coverage # Với báo cáo vùng phủ (100% trên mọi chỉ số)
+npm run test:coverage # Tạo báo cáo độ bao phủ V8
 ```
 
-Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
+Xem [hướng dẫn kiểm thử](tests/README.vi.md) để biết tài liệu đầy đủ.
+
+## Dự án tương tự
+
+- [JSON API Server With Dashboard UI](https://github.com/dangkhoa2016/JSON-API-Server-With-Dashboard-UI) — Ứng dụng TypeScript có dashboard Vue cùng API REST và tRPC.
+- [Python JSON API Server](https://github.com/dangkhoa2016/Python-JSON-API-Server) — API REST viết bằng Python, dùng FastAPI, SQLAlchemy bất đồng bộ và tài liệu OpenAPI tương tác.
 
 ## Giấy phép
 
