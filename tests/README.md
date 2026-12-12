@@ -1,6 +1,6 @@
 # Testing
 
-> 🌐 Language: **English** | [Tiếng Việt](README.vi.md)
+> 🌐 Language / Ngôn ngữ: **English** | [Tiếng Việt](README.vi.md)
 
 ## Stack
 
@@ -20,32 +20,35 @@ npm run test:coverage    # Run with coverage report
 ```
 tests/
   config/
-    config.test.js                   # Config defaults and env var branches (9 tests)
-    load-env.test.js                 # Chain-loading, override:false, production skip, fallback (7 tests)
+    config.test.js                   # Config defaults and env var branches
+    load-env.test.js                 # Chain-loading, override:false, production skip, fallback
   db/
-    database.test.js                 # Database CRUD, pagination, search, sort, SQL injection, cascade delete (11 tests)
-    migrate.test.js                  # Migration success and failure paths (2 tests)
-    seed.test.js                     # Seed with real DB + mocked deps, JSONPlaceholder fetch (5 tests)
-    sql-logger.test.js               # SQL query logger wrapping tests (5 tests)
+    database.test.js                 # Database CRUD, pagination, search, sort, SQL injection, cascade delete
+    migrate.test.js                  # Migration success and failure paths
+    seed.test.js                     # Seed with real DB + mocked deps, JSONPlaceholder fetch
+    sql-logger.test.js               # SQL query logger wrapping tests
   middleware/
-    rate-limiter.test.js             # In-memory, Redis, circuit breaker, proxy IPs, updateConfig hot-swap (57 tests)
+    rate-limiter.test.js             # In-memory, Redis, circuit breaker, proxy IPs, updateConfig hot-swap
   redis/
-    redis.test.js                    # RESP protocol encoding/parsing, constructor options, eval method, reconnect (33 tests)
+    redis.test.js                    # RESP protocol encoding/parsing, constructor options, eval method, reconnect
   server/
-    coverage-printlog.test.js        # Printlog and server export V8 coverage (4 tests)
+    coverage-printlog.test.js        # Printlog and server export V8 coverage
     graceful-shutdown.test.js        # SIGINT/SIGTERM handler coverage (1 test)
-    integration.test.js              # API integration tests — real HTTP + SQLite, runtime PATCH settings (81 tests)
-    index.test.js                    # Server request handler, admin auth, graceful shutdown (13 tests)
-    route.test.js                    # Route parsing, favicon, health, admin auth cache, runtime config updates (18 tests)
+    integration.test.js              # API integration tests — real HTTP + SQLite, runtime PATCH settings
+    index.test.js                    # Server request handler, admin auth, graceful shutdown
+    request-log.test.js              # Structured HTTP request logs, statuses, excluded request data
+    route.test.js                    # Route parsing, favicon, health, admin auth cache, runtime config updates
+  README.md                          # Testing documentation (English)
+  README.vi.md                       # Testing documentation (Vietnamese)
   helpers/
     coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs/configMockFactory)
     mock-factory.js                  # Mock factory helpers (mkDb/mkReq/mkRes/mkRedis/mkSettingsTable)
     index.js                         # startServer / stopServer / request utilities
     seed.js                          # Standalone script to create & seed temp DB
-  seed-settings-coverage.test.js     # Seed-settings.js V8 coverage (4 tests)
+  seed-settings-coverage.test.js     # Seed-settings.js V8 coverage
 ```
 
-**Total: 250 tests across 14 test files.**
+**CI results:** see the [test workflow](https://github.com/dangkhoa2016/Nodejs-JSON-API-Server/actions/workflows/test.yml) for current test totals and coverage.
 
 ## Test design
 
@@ -66,6 +69,7 @@ Unit tests cover every source module individually. Each module has its own test 
 | `middleware/rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Module imported once; mocks Redis, in-memory store; tests circuit breaker, proxy IPs, escalating blocks |
 | `redis/index.js`               | `tests/redis/redis.test.js`  | RESP encoding/parsing directly; constructor options |
 | `server/index.js`              | `tests/server/index.test.js`  | `requestHandler()` with mock req/res; CJS cache injection for DB mock; tests auth caching and graceful shutdown (13 tests) |
+| `server/request-log.js`         | `tests/server/request-log.test.js` | JSON request records and excluded fields |
 | `server/route.js`              | `tests/server/route.test.js`  | Route parsing, favicon, null body, health endpoint, admin auth, auth cache eviction, reset-database, unknown routes, runtime config updates (rate-limit + Redis) |
 | `server/index.js` (ESM)        | `tests/server/coverage-printlog.test.js` | Dynamic `import()` for V8-covered printLog, startServer, 500 catch |
 | `server/index.js` (child)      | `tests/server/graceful-shutdown.test.js` | SIGINT/SIGTERM via child process (V8 coverage) |

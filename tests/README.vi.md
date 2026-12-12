@@ -1,118 +1,110 @@
-<a id="testing"></a>
 # Kiểm thử
 
-> 🌐 Ngôn ngữ: [English](README.md) | **Tiếng Việt**
+> 🌐 Language / Ngôn ngữ: [English](README.md) | **Tiếng Việt**
 
-<a id="stack"></a>
-## Công nghệ
+## Stack
 
 - **vitest** — trình chạy kiểm thử
-- **@vitest/coverage-v8** — đo độ bao phủ mã bằng V8
+- **@vitest/coverage-v8** — vùng phủ mã V8 gốc
 
-<a id="commands"></a>
 ## Lệnh
 
 ```sh
-npm test                 # Run all tests once
-npm run test:watch       # Watch mode
-npm run test:coverage    # Run with coverage report
+npm test                 # Chạy tất cả kiểm thử một lần
+npm run test:watch       # Chế độ watch
+npm run test:coverage    # Chạy với báo cáo vùng phủ
 ```
 
-<a id="structure"></a>
 ## Cấu trúc
 
 ```
 tests/
   config/
-    config.test.js                   # Config defaults and env var branches (9 tests)
-    load-env.test.js                 # Chain-loading, override:false, production skip, fallback (7 tests)
+    config.test.js                   # Config mặc định và nhánh biến môi trường
+    load-env.test.js                 # Tải chuỗi, override:false, bỏ qua production, fallback
   db/
-    database.test.js                 # Database CRUD, pagination, search, sort, SQL injection, cascade delete (11 tests)
-    migrate.test.js                  # Migration success and failure paths (2 tests)
-    seed.test.js                     # Seed with real DB + mocked deps, JSONPlaceholder fetch (5 tests)
-    sql-logger.test.js               # SQL query logger wrapping tests (5 tests)
+    database.test.js                 # CRUD database, phân trang, tìm kiếm, sắp xếp, SQL injection, cascade delete
+    migrate.test.js                  # Đường dẫn migration thành công và thất bại
+    seed.test.js                     # Seed với DB thật + mock dependencies, JSONPlaceholder fetch
+    sql-logger.test.js               # Kiểm thử bọc SQL query logger
   middleware/
-    rate-limiter.test.js             # In-memory, Redis, circuit breaker, proxy IPs, updateConfig hot-swap (57 tests)
+    rate-limiter.test.js             # Đường dẫn rate limiter in-memory và Redis, circuit breaker, proxy IPs, hot-swap updateConfig
   redis/
-    redis.test.js                    # RESP protocol encoding/parsing, constructor options, eval method, reconnect (33 tests)
+    redis.test.js                    # Mã hóa/giải mã giao thức RESP, tùy chọn constructor, phương thức eval, reconnect
   server/
-    coverage-printlog.test.js        # Printlog and server export V8 coverage (4 tests)
-    graceful-shutdown.test.js        # SIGINT/SIGTERM handler coverage (1 test)
-    integration.test.js              # API integration tests — real HTTP + SQLite, runtime PATCH settings (81 tests)
-    index.test.js                    # Server request handler, admin auth, graceful shutdown (13 tests)
-    route.test.js                    # Route parsing, favicon, health, admin auth cache, runtime config updates (18 tests)
+    coverage-printlog.test.js        # Vùng phủ V8 printlog và xuất server
+    graceful-shutdown.test.js        # Vùng phủ handler SIGINT/SIGTERM
+    index.test.js                    # Handler request server, admin auth, tắt máy an toàn
+    integration.test.js              # Kiểm thử tích hợp API — HTTP thật + SQLite, PATCH settings runtime
+    request-log.test.js              # Nhật ký HTTP JSON, mã trạng thái, dữ liệu được loại trừ
+    route.test.js                    # Phân tích route, favicon, health, cache xác thực admin, cập nhật cấu hình runtime
+  README.md                          # Tài liệu kiểm thử (tiếng Anh)
+  README.vi.md                       # Tài liệu kiểm thử (tiếng Việt)
   helpers/
-    coverage.js                      # Shared test utilities (save/restore/setEnv/clearCjs/configMockFactory)
-    mock-factory.js                  # Mock factory helpers (mkDb/mkReq/mkRes/mkRedis/mkSettingsTable)
-    index.js                         # startServer / stopServer / request utilities
-    seed.js                          # Standalone script to create & seed temp DB
-  seed-settings-coverage.test.js     # Seed-settings.js V8 coverage (4 tests)
+    coverage.js                      # Tiện ích kiểm thử dùng chung (save/restore/setEnv/clearCjs/configMockFactory)
+    mock-factory.js                  # Hàm factory mock (mkDb/mkReq/mkRes/mkRedis/mkSettingsTable)
+    index.js                         # Tiện ích startServer / stopServer / request
+    seed.js                          # Script độc lập để tạo và seed DB tạm thời
+  seed-settings-coverage.test.js     # Vùng phủ V8 seed-settings.js
 ```
 
-**Tổng cộng: 250 bài kiểm thử trong 14 tệp.**
+**Kết quả CI:** xem [workflow kiểm thử](https://github.com/dangkhoa2016/Nodejs-JSON-API-Server/actions/workflows/test.yml) để biết số bài và coverage hiện hành.
 
-<a id="test-design"></a>
 ## Thiết kế kiểm thử
 
-<a id="integration-tests-testsserverintegrationtestjs"></a>
 ### Kiểm thử tích hợp (`tests/server/integration.test.js`)
 
-Mỗi lần chạy tạo một cơ sở dữ liệu SQLite tạm thời, độc lập, nạp dữ liệu kiểm thử bằng tiến trình con (`helpers/seed.js`), rồi khởi động máy chủ trên cổng 3199. Bài kiểm thử gửi yêu cầu HTTP thực và xác minh toàn bộ vòng đời của yêu cầu, bao gồm phân trang (`_page`/`_limit`/`_start`/`_end`), tìm kiếm (`q`), sắp xếp (`_sort`/`_order`) và các thao tác CRUD. Hàm hỗ trợ kiểm thử tắt cơ chế giới hạn tốc độ bằng `RATE_LIMIT_ENABLED=false`. Thư mục tạm được dọn dẹp sau khi toàn bộ bài kiểm thử kết thúc.
+Mỗi lần chạy tạo một database SQLite tạm thời riêng biệt, seed dữ liệu kiểm thử qua một tiến trình con (`helpers/seed.js`), sau đó khởi động server trên cổng 3199. Kiểm thử thực hiện request HTTP thật và xác thực toàn bộ vòng đời request — bao gồm phân trang (`_page`/`_limit`/`_start`/`_end`), tìm kiếm (`q`), sắp xếp (`_sort`/`_order`), và thao tác CRUD. Giới hạn tốc độ bị tắt qua `RATE_LIMIT_ENABLED=false` trong helper kiểm thử. Thư mục tạm được dọn dẹp sau khi tất cả kiểm thử hoàn tất.
 
-<a id="unit-tests-testsconfig-testsdb-testsmiddleware-testsredis-testsserver"></a>
 ### Kiểm thử đơn vị (`tests/config/`, `tests/db/`, `tests/middleware/`, `tests/redis/`, `tests/server/`)
 
-Kiểm thử đơn vị kiểm tra riêng từng mô-đun mã nguồn. Mỗi mô-đun có một tệp kiểm thử riêng:
+Kiểm thử đơn vị bao phủ từng module nguồn riêng lẻ. Mỗi module có file kiểm thử riêng:
 
-| Mô-đun                         | Tệp kiểm thử                    | Phương pháp |
+| Module                         | File kiểm thử                | Cách tiếp cận |
 |--------------------------------|------------------------------|----------|
-| `config/index.js`              | `tests/config/config.test.js` | Nhập lại mô-đun với các giá trị `process.env` khác nhau |
-| `config/runtime-config.js`     | _(được kiểm tra qua route.test.js và integration.test.js)_ | Ghi đè cấu hình trong bộ nhớ khi cập nhật cài đặt lúc chạy |
-| `config/load-env.js`           | `tests/config/load-env.test.js` | Thư mục biến môi trường tạm, dotenv giả lập; kiểm tra chuỗi nạp, override:false, ENOENT và lỗi phân tích cú pháp |
-| `db/index.js`                  | `tests/db/database.test.js`   | Dùng cơ sở dữ liệu `node:sqlite` thực; kiểm tra phân trang, tìm kiếm, sắp xếp và SQL injection |
-| `middleware/rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Nhập mô-đun một lần; giả lập Redis và kho trong bộ nhớ; kiểm tra circuit breaker, IP qua proxy và thời gian chặn tăng dần |
-| `redis/index.js`               | `tests/redis/redis.test.js`  | Kiểm tra trực tiếp mã hóa và phân tích RESP, cùng các tùy chọn hàm khởi tạo |
-| `server/index.js`              | `tests/server/index.test.js`  | Gọi `requestHandler()` với đối tượng yêu cầu/phản hồi giả lập; chèn cơ sở dữ liệu giả lập vào bộ nhớ đệm CJS; kiểm tra bộ nhớ đệm xác thực và tắt máy chủ an toàn (13 bài kiểm thử) |
-| `server/route.js`              | `tests/server/route.test.js`  | Phân tích tuyến, favicon, thân yêu cầu null, endpoint kiểm tra trạng thái, xác thực quản trị, loại bỏ mục khỏi bộ nhớ đệm xác thực, reset-database, tuyến không xác định và cập nhật cấu hình lúc chạy (giới hạn tốc độ và Redis) |
-| `server/index.js` (ESM)        | `tests/server/coverage-printlog.test.js` | Dùng `import()` động để V8 theo dõi printLog, startServer và nhánh bắt lỗi 500 |
-| `server/index.js` (tiến trình con) | `tests/server/graceful-shutdown.test.js` | Gửi SIGINT/SIGTERM qua tiến trình con (độ bao phủ V8) |
-| `db/migrate.js`                | `tests/db/migrate.test.js`   | Chạy migration thực và kiểm tra nhánh lỗi khi cơ sở dữ liệu bị hỏng |
-| `db/seed.js`                   | `tests/db/seed.test.js`      | Tiêm phụ thuộc: truyền vào `database` và `fetch` |
-| `db/seed-settings.js`          | `tests/seed-settings-coverage.test.js` | Các nhánh dùng cơ sở dữ liệu thực và giả lập (độ bao phủ V8) |
-| `db/sql-logger.js`             | `tests/db/sql-logger.test.js`| Kiểm tra hành vi lớp bọc proxy với exec/prepare/run/get/all |
+| `config/index.js`              | `tests/config/config.test.js` | Module được import lại với các giá trị `process.env` khác nhau |
+| `config/runtime-config.js`     | _(được bao phủ qua route.test.js & integration.test.js)_ | Ghi đè cấu hình trong bộ nhớ cho cập nhật runtime |
+| `config/load-env.js`           | `tests/config/load-env.test.js` | Thư mục env tạm thời, mock dotenv; kiểm thử chain, override:false, ENOENT, lỗi phân tích |
+| `db/index.js`                  | `tests/db/database.test.js`   | Database `node:sqlite` thật; kiểm thử phân trang, tìm kiếm, sắp xếp, SQL injection |
+| `middleware/rate-limiter.js`   | `tests/middleware/rate-limiter.test.js` | Module được import một lần; mock Redis, in-memory store; kiểm thử circuit breaker, proxy IPs, escalating blocks |
+| `redis/index.js`               | `tests/redis/redis.test.js`  | Mã hóa/giải mã RESP trực tiếp; tùy chọn constructor |
+| `server/index.js`              | `tests/server/index.test.js`  | `requestHandler()` với mock req/res; inject CJS cache cho mock DB; kiểm thử auth caching và tắt máy an toàn (13 kiểm thử) |
+| `server/request-log.js`         | `tests/server/request-log.test.js` | Nhật ký JSON HTTP và dữ liệu không được ghi |
+| `server/route.js`              | `tests/server/route.test.js`  | Phân tích route, favicon, null body, health endpoint, xác thực admin, cache auth, reset-database, route không xác định, cập nhật cấu hình runtime (rate-limit + Redis) |
+| `server/index.js` (ESM)        | `tests/server/coverage-printlog.test.js` | `import()` động cho printLog, startServer, catch 500 được vùng phủ V8 |
+| `server/index.js` (tiến trình con)| `tests/server/graceful-shutdown.test.js` | SIGINT/SIGTERM qua tiến trình con (vùng phủ V8) |
+| `db/migrate.js`                | `tests/db/migrate.test.js`   | Migration thật + đường dẫn thất bại do DB hỏng |
+| `db/seed.js`                   | `tests/db/seed.test.js`      | Dependency injection — `database` và `fetch` được inject |
+| `db/seed-settings.js`          | `tests/seed-settings-coverage.test.js` | DB thật + đường dẫn mock DB (vùng phủ V8) |
+| `db/sql-logger.js`             | `tests/db/sql-logger.test.js`| Hành vi Proxy wrapper trên exec/prepare/run/get/all |
 
-<a id="key-testing-patterns"></a>
-### Các kỹ thuật kiểm thử chính
+### Mẫu kiểm thử chính
 
-- **Chèn vào bộ nhớ đệm CJS**: Kiểm thử máy chủ chèn `db/index.js` giả lập vào `require.cache` của CJS trước khi nạp `server/index.js`, để các lần gọi `require()` của CommonJS nhận đúng mô-đun giả lập.
-- **Kiểm thử bộ giới hạn tốc độ**: `middleware/rate-limiter.js` nhận tùy chọn qua `createRateLimiter({enabled, max, windowMs})`, giúp kiểm tra nhiều cấu hình, giả lập Redis và mô phỏng trạng thái circuit breaker mà không cần nhập lại mô-đun. Bài kiểm thử bao gồm chế độ dự phòng trong bộ nhớ, chế độ Redis, trích xuất IP qua proxy theo CIDR và thời gian chặn tăng dần.
-- **Tiêm phụ thuộc khi nạp dữ liệu mẫu**: `db/seed.js` nhận các tham số `database` và `fetch`, nên không cần giả lập `require('https')` và `require('../db')`.
-- **Kiểm thử cấu hình lúc chạy**: Các thay đổi cấu hình lúc chạy được kiểm tra bằng cả kiểm thử đơn vị (`route.test.js` với kỹ thuật chèn vào bộ nhớ đệm CJS) và kiểm thử tích hợp (`integration.test.js` gửi yêu cầu HTTP thực). Phương thức `updateConfig()` trên middleware giới hạn tốc độ được kiểm tra trực tiếp trong `rate-limiter.test.js`, còn khả năng kết nối lại Redis được kiểm tra trong `redis.test.js` với máy chủ TCP thực.
-- **Chỉ thị đo độ bao phủ của V8**: Chú thích `/* v8 ignore */` loại trừ những nhánh mà V8 không theo dõi được qua chuỗi mô-đun CJS, chẳng hạn điểm vào CLI, trình xử lý tín hiệu và các phần đo không được giữa các worker.
+- **Inject CJS cache**: Kiểm thử server inject mock `db/index.js` vào `require.cache` của CJS trước khi tải `server/index.js`, đảm bảo mock được `require()` của CommonJS sử dụng.
+- **Kiểm thử rate limiter**: `middleware/rate-limiter.js` nhận tùy chọn qua `createRateLimiter({enabled, max, windowMs})`, giúp dễ dàng kiểm thử với các cấu hình khác nhau, mock Redis, và mô phỏng trạng thái circuit breaker mà không cần import lại. Kiểm thử bao gồm fallback in-memory, chế độ Redis, trích xuất IP proxy CIDR, và thời gian chặn tăng dần.
+- **Dependency injection cho seed**: `db/seed.js` chấp nhận tham số `database` và `fetch`, tránh phải mock `require('https')` và `require('../db')`.
+- **Kiểm thử cấu hình runtime**: Cập nhật cấu hình runtime được kiểm thử qua cả kiểm thử đơn vị (`route.test.js` với CJS cache injection) và kiểm thử tích hợp (`integration.test.js` với request HTTP thật). Phương thức `updateConfig()` trên middleware rate limiter được kiểm thử trực tiếp trong `rate-limiter.test.js`, trong khi kết nối lại Redis được kiểm thử trong `redis.test.js` với TCP server thật.
+- **Chỉ thị vùng phủ V8**: Comment `/* v8 ignore */` loại trừ các đường dẫn mã mà V8 không thể theo dõi qua chuỗi module CJS (ví dụ: điểm vào CLI, handler tín hiệu, khoảng trống vùng phủ cross-worker).
 
-<a id="configuration"></a>
 ## Cấu hình
 
-`vitest.config.js` đặt `NODE_ENV=test` và `PORT=3199`. Cơ chế giới hạn tốc độ bị tắt trong hàm hỗ trợ kiểm thử tích hợp (`tests/helpers/index.js`) nhưng được bật mặc định trong kiểm thử đơn vị, nhằm kiểm tra đầy đủ bộ giới hạn tốc độ, bao gồm circuit breaker và thời gian chặn tăng dần.
+`vitest.config.js` đặt `NODE_ENV=test` và `PORT=3199`. Giới hạn tốc độ bị tắt trong helper kiểm thử tích hợp (`tests/helpers/index.js`) nhưng được bật mặc định trong kiểm thử đơn vị, cho phép thực thi đầy đủ rate limiter bao gồm circuit breaker và escalating blocks.
 
 ## CI/CD
 
-GitHub Actions (`.github/workflows/test.yml`) chạy kiểm thử trên Node.js 22, 23 và 26. Báo cáo độ bao phủ chỉ được tạo trên Node.js 26 và được tải lên dưới dạng artifact.
+GitHub Actions (`.github/workflows/test.yml`) chạy kiểm thử trên Node.js 22, 23, và 26. Vùng phủ chỉ được tạo trên Node 26 và được tải lên dưới dạng artifact.
 
-<a id="coverage"></a>
-## Độ bao phủ
+## Vùng phủ
 
 ```sh
 npm run test:coverage
 ```
 
-| Chỉ số      | Độ bao phủ |
+| Chỉ số      | Vùng phủ |
 |-------------|----------|
-| Câu lệnh    | 100%    |
-| Nhánh       | 100%    |
-| Hàm         | 100%    |
-| Dòng        | 100%    |
+| Statements  | 100%    |
+| Branches    | 100%    |
+| Functions   | 100%    |
+| Lines       | 100%    |
 
-Tất cả các tệp mã nguồn đạt độ bao phủ V8 100% ở mọi chỉ số.
-
-<!-- Bản dịch của phiên bản tiếng Anh 6cb6caeabbd4. -->
+Tất cả file nguồn đạt 100% vùng phủ V8 trên mọi chỉ số.
