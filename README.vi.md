@@ -394,7 +394,8 @@ json-api-server/
 │   │   ├── index.test.js            # Server request handler, admin auth, graceful shutdown (13)
 │   │   ├── integration.test.js      # API integration tests — real HTTP + SQLite, runtime PATCH (81)
 │   │   └── route.test.js            # Route parsing, favicon, health, admin auth cache, runtime config (18)
-│   ├── README.md                    # Testing documentation
+│   ├── README.md                    # Testing documentation (English)
+│   ├── README.vi.md                 # Testing documentation (Vietnamese)
 │   └── helpers/
 │       ├── coverage.js              # Test-coverage utilities (save/restore/setEnv/clearCjs/configMockFactory)
 │       ├── index.js                 # startServer / stopServer / request utilities
@@ -536,4 +537,4 @@ Xem [tests/README.md](tests/README.md) để biết tài liệu đầy đủ.
 Dự án này sử dụng hình ảnh từ Flaticon:
 * [Bộ nhãn dán về tính bền vững](https://www.flaticon.com/free-stickers/sustainability) do [Manuel Viveros - Flaticon](https://www.flaticon.com/authors/manuel-viveros?type=sticker) tạo
 
-<!-- Bản dịch của phiên bản tiếng Anh b45c02c8b872. -->
+<!-- Bản dịch của phiên bản tiếng Anh 8355e681ab4a. -->
