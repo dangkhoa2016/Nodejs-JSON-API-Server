@@ -72,6 +72,8 @@ curl -fsS 'http://localhost:3000/api/posts?_page=1&_limit=3'
 
 ## Docker
 
+> Branch này dành cho Hugging Face Docker Spaces (port 7860). Image GHCR công khai của nhánh main dùng port 3000. Khi build branch này trên máy cục bộ, thêm `-e PORT=3000` trước tên image để sử dụng các ví dụ Docker bên dưới. Trên Spaces, giữ port mặc định 7860.
+
 ### Tải image từ GHCR
 
 ```bash

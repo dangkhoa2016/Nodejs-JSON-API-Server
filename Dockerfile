@@ -43,11 +43,12 @@ RUN chmod +x /usr/local/bin/docker-redis-run.sh
 USER app
 
 ENV NODE_ENV=production \
+    PORT=7860 \
     DB_PATH=/app/storage/data.db \
     RATE_LIMIT_ENABLED=true \
     LOCAL_REDIS_ENABLED=true
 
-EXPOSE 3000
+EXPOSE 7860
 
 VOLUME ["/app/storage"]
 

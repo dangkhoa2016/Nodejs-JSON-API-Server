@@ -1,3 +1,12 @@
+---
+title: JSON API Server
+emoji: 🚀
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+pinned: false
+---
+
 # Node.js JSON API Server
 
 [![Nodejs 22.x](https://img.shields.io/badge/Nodejs-22.x-339933?style=flat&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
@@ -71,6 +80,8 @@ curl -fsS 'http://localhost:3000/api/posts?_page=1&_limit=3'
 - **vitest** — test runner with V8 native coverage (dev dependency)
 
 ## Docker
+
+> This branch targets Hugging Face Docker Spaces (port 7860). The public main-branch GHCR image uses port 3000. When building this branch locally, add `-e PORT=3000` before the image name to use the local Docker examples below. On Spaces, keep the default port 7860.
 
 ### Pull from GHCR
 
