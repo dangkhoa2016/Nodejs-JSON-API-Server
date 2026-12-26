@@ -1,7 +1,7 @@
 # =========================
 # Builder
 # =========================
-FROM node:25-alpine AS builder
+FROM node:26-alpine AS builder
 
 RUN apk add --no-cache python3 make g++
 
@@ -14,7 +14,7 @@ RUN yarn install --frozen-lockfile
 # =========================
 # Runtime
 # =========================
-FROM node:25-alpine
+FROM node:26-alpine
 
 LABEL org.opencontainers.image.title="Nodejs JSON API Server"
 LABEL org.opencontainers.image.description="Node.js REST API with SQLite, optional Redis rate limiting, and admin endpoints"
